@@ -614,12 +614,13 @@ class DPOrchestrator:
                 consecutive_failures=consecutive_failures,
                 has_written_code=has_written_code,
             )
-            fallback_budget = 32000 if tier == "speed" else 48000
+            is_speed_tier = tier in ("speed", "fast_debug")
+            fallback_budget = 28000 if is_speed_tier else 48000
             compiled = self.condenser.compile_history(
                 self.stream,
                 target_token_budget=fallback_budget,
                 active_dp_index=dp_id,
-                router=self.router,
+                router=None if is_speed_tier else self.router,
                 tier=tier,
             )
 
