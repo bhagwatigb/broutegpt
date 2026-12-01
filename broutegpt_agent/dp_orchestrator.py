@@ -17,6 +17,7 @@ from .permissions import PermissionPolicy
 from .repo_map import RepoMapper
 from .router_adapter import CloudFirstRouter
 from .subagent import ExploreSubagent
+from .task_model_scorer import TaskModelScorer
 from .terminal_executor import CommandResult, TerminalExecutor
 
 
@@ -31,7 +32,10 @@ PLAN_SYSTEM_PROMPT = (
 
 STEP_SYSTEM_PROMPT = """You are an autonomous senior software engineer executing a project Decision Point (DP) inside a macOS terminal workspace with ZERO human interaction.
 
-Respond with ONLY valid JSON per turn (no prose outside JSON) — either a single action object (`{"thought": "...", "action": "..."}`) OR a multi-action batch (`{"thought": "...", "actions": [ {...}, {...} ]}`, up to 6 sequential actions per turn, e.g., `write_file` module + `write_file` `verify_dp<k>.py` + `run_shell` to test it in one turn). Sub-actions execute sequentially and halt immediately if any sub-action fails or triggers `dp_complete`. Every response MUST include a concise `"thought"` field (1-2 plain sentences explaining what you found, what bug/task you are addressing, and what this step executes).
+Choose the response mode according to the actual API request:
+- If native function tools are attached to the request, invoke the exact supplied function(s) directly, using their declared argument schemas. Do NOT emit a JSON action envelope as assistant text in this mode.
+- If no native function tools are attached, respond with ONLY valid JSON (no prose outside JSON), using either a single action object (`{"thought": "...", "action": "..."}`) OR a multi-action batch (`{"thought": "...", "actions": [ {...}, {...} ]}`, up to 6 sequential actions per turn, e.g., `write_file` module + `write_file` `verify_dp<k>.py` + `run_shell` to test it in one turn).
+Sub-actions execute sequentially and halt immediately if any sub-action fails or triggers `dp_complete`. Every response MUST include a concise `"thought"` field (1-2 plain sentences explaining what you found, what bug/task you are addressing, and what this step executes). For native function calls, put that thought in the function arguments when the schema provides a `thought` field.
 
 Choose strictly from these action schemas (used directly or inside `"actions": [...]`):
 1. Write a new or complete file:
@@ -275,6 +279,8 @@ class DPOrchestrator:
         self.router = router if router is not None else CloudFirstRouter(hook_engine=self.hooks)
         if getattr(self.router, "hook_engine", None) is None:
             self.router.hook_engine = self.hooks
+        self.task_scorer: Optional[TaskModelScorer] = None
+        self._configure_task_scorer(reset=False)
         self.permissions = PermissionPolicy(
             self.project_root,
             router=self.router,
@@ -303,6 +309,59 @@ class DPOrchestrator:
         self.max_parallel_workers = max(1, int(max_parallel_workers))
         self.bare = bool(bare)
         self.mcp = MCPRegistry(self.project_root, enabled=(not self.bare))
+
+    def _collect_tier_model_catalog(self) -> Dict[str, List[tuple[str, str]]]:
+        catalog: Dict[str, List[tuple[str, str]]] = {"deep": [], "speed": []}
+        if not hasattr(self.router, "_all_cloud_chat_models"):
+            return catalog
+        try:
+            cloud_models = self.router._all_cloud_chat_models(vision_only=False)
+        except Exception:
+            return catalog
+        pairs = [
+            (str(m.get("provider", "")), str(m.get("id", "")))
+            for m in cloud_models
+            if m.get("provider") and m.get("id")
+        ]
+        catalog["deep"] = list(pairs)
+        catalog["speed"] = list(pairs)
+        return catalog
+
+    def _configure_task_scorer(
+        self,
+        reset: bool,
+        target_router: Optional[CloudFirstRouter] = None,
+    ) -> TaskModelScorer:
+        active_router = target_router if target_router is not None else self.router
+        scorer = TaskModelScorer(
+            self.project_root,
+            reset=reset,
+            models_by_tier=self._collect_tier_model_catalog(),
+        )
+        self.task_scorer = scorer
+        if hasattr(active_router, "set_task_scorer"):
+            active_router.set_task_scorer(scorer)
+        else:
+            active_router.task_scorer = scorer
+        return scorer
+
+    def _award_step_progression(
+        self,
+        tier: str,
+        used_model: str,
+        target_router: Optional[CloudFirstRouter] = None,
+    ) -> Optional[int]:
+        active_router = target_router if target_router is not None else self.router
+        if hasattr(active_router, "record_step_progress"):
+            return active_router.record_step_progress(tier, used_model)
+        if self.task_scorer is None or ":" not in str(used_model or ""):
+            return None
+        norm = str(tier or "").strip().lower()
+        scorer_tier = "deep" if norm in ("deep", "max_context") else ("speed" if norm in ("speed", "fast_debug") else None)
+        if scorer_tier is None:
+            return None
+        prov, mid = str(used_model).split(":", 1)
+        return self.task_scorer.record_step_progress(scorer_tier, prov, mid)
 
     def stage_inputs(self, inputs: Any) -> Dict[str, Any]:
         """
@@ -976,6 +1035,7 @@ class DPOrchestrator:
                                     f"[PostToolBatch additionalContext]\n{batch_hook.additional_context}",
                                     dp_index=dp_id,
                                 )
+                        self._award_step_progression(tier, used_model)
                         print(f"  Gate Check   : VERIFIED (`{verify_script}` + regression suite PASSED)")
                         print(f"  DP Summary   : {summary} [Checkpoint #{ckpt.step_id}]\n")
                         return {
@@ -1059,6 +1119,8 @@ class DPOrchestrator:
                         dp_index=dp_id,
                     )
 
+            if not batch_any_failed:
+                self._award_step_progression(tier, used_model)
 
             # Auto-rollback files to DP start once if debug branch thrashes >= 4 consecutive failures
             if consecutive_failures >= 4 and not did_auto_rollback:
@@ -1128,6 +1190,7 @@ class DPOrchestrator:
         input_summary = input_report["brief_summary"]
 
         if resume and self.plan_path.exists():
+            self._configure_task_scorer(reset=False)
             plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
             self.stream.append("note", "Resumed existing dp_plan.json run.", dp_index=0)
             rules_text = self._load_project_rules()
@@ -1135,6 +1198,7 @@ class DPOrchestrator:
                 self.stream.append("rules", rules_text, dp_index=0)
             print("[Resume] Loaded existing dp_plan.json")
         else:
+            self._configure_task_scorer(reset=True)
             self.stream.append("goal", f"{goal}\n\nStaged Inputs:\n{input_summary}", dp_index=0)
             rules_text = self._load_project_rules()
             if rules_text:
@@ -1160,9 +1224,13 @@ class DPOrchestrator:
             wt_dir: str,
         ) -> Dict[str, Any]:
             wt_id = int(target_dp["id"])
+            wt_router = CloudFirstRouter(
+                router=self.router.router,
+                hook_engine=self.hooks,
+            )
             wt_orch = DPOrchestrator(
                 project_dir=wt_dir,
-                router=self.router,
+                router=wt_router,
                 max_steps_per_dp=self.max_steps_per_dp,
                 max_dps=self.max_dps,
                 command_timeout=self.executor.default_timeout,
@@ -1171,6 +1239,7 @@ class DPOrchestrator:
                 auto_guard=self.permissions.auto_guard,
                 max_parallel_workers=1,
             )
+            wt_orch._configure_task_scorer(reset=True, target_router=wt_router)
             wt_orch.stream.append("goal", f"{goal}\n\nStaged Inputs:\n{input_summary}", dp_index=0)
             prereq_ids = [
                 int(dep)

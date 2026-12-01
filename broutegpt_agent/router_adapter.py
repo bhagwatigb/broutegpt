@@ -1,7 +1,10 @@
+import json
+import os
 import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import requests
@@ -50,6 +53,47 @@ def _write_status_line(msg: str, is_tty: bool) -> None:
         sys.stdout.flush()
 
 
+def _compose_build_tool_system_prompt(
+    base_prompt: Optional[str],
+    *,
+    native_tools_enabled: bool,
+    provider: str,
+    model_id: str,
+) -> Optional[str]:
+    """Give build models one unambiguous output contract per API request."""
+    if base_prompt is None:
+        base = ""
+    else:
+        base = base_prompt.rstrip()
+
+    if native_tools_enabled:
+        mode = (
+            "\n\nNATIVE FUNCTION-CALL MODE (THIS REQUEST INCLUDES FUNCTION TOOLS):\n"
+            "Invoke the exact function name(s) supplied in this request's tools list. "
+            "Use only those registered names and match their declared argument schemas. "
+            "Do not return a JSON action envelope as assistant text in this mode. "
+            "Do not invent a function named commentary, analysis, final, or any other name "
+            "that is not in the supplied tools list."
+        )
+        if "gpt-oss" in model_id.lower():
+            mode += (
+                "\n\nGPT-OSS / HARMONY TOOL-CALL CONVENTION:\n"
+                "Valid message channels are analysis, commentary, and final. "
+                "When invoking a supplied function, use commentary as the MESSAGE CHANNEL "
+                "and set the recipient to the exact supplied function name. "
+                "The word commentary is a channel label, NEVER a function/tool name or recipient."
+            )
+    else:
+        mode = (
+            "\n\nJSON ACTION MODE (THIS REQUEST HAS NO NATIVE FUNCTION TOOLS):\n"
+            "Do not attempt a function/tool call. Return only a valid JSON action object or "
+            "a JSON action batch using the action schemas in this system prompt. "
+            "Include a concise thought field."
+        )
+
+    return f"{base}{mode}" if base else mode.lstrip()
+
+
 class CloudFirstRouter:
     """
     Wraps FreeLLMRouter so all eligible cloud models (Gemini, Groq, OpenRouter,
@@ -65,13 +109,95 @@ class CloudFirstRouter:
         self,
         router: Optional[FreeLLMRouter] = None,
         hook_engine: Optional[Any] = None,
+        local_models_enabled: Optional[bool] = None,
+        task_scorer: Optional[Any] = None,
         **router_kwargs: Any,
     ) -> None:
+        if router is None and local_models_enabled is not None:
+            router_kwargs["local_models_enabled"] = bool(local_models_enabled)
         self.router = router if router is not None else FreeLLMRouter(**router_kwargs)
+        if local_models_enabled is not None and hasattr(self.router, "set_local_models_enabled"):
+            self.router.set_local_models_enabled(bool(local_models_enabled))
         self.hook_engine = hook_engine
+        self.task_scorer = task_scorer
+        self.last_winning_tier: Optional[str] = None
+        self.last_winning_model: Optional[str] = None
         self.call_log: List[Dict[str, Any]] = []
-        self._provider_cooldown_until: Dict[str, float] = {}
 
+    def set_task_scorer(self, task_scorer: Optional[Any]) -> None:
+        """Attach or replace the task-isolated empirical model scorer."""
+        self.task_scorer = task_scorer
+
+    @staticmethod
+    def _normalize_scorer_tier(tier: str) -> Optional[str]:
+        norm = str(tier or "").strip().lower()
+        if norm in ("deep", "max_context"):
+            return "deep"
+        if norm in ("speed", "fast_debug"):
+            return "speed"
+        return None
+
+    def _apply_task_scorer_ranking(
+        self,
+        candidates: List[Dict[str, Any]],
+        tier: str,
+    ) -> List[Dict[str, Any]]:
+        scorer_tier = self._normalize_scorer_tier(tier)
+        if self.task_scorer is None or scorer_tier is None or len(candidates) <= 1:
+            return candidates
+        by_key: Dict[tuple[str, str], Dict[str, Any]] = {}
+        for m in candidates:
+            key = (str(m.get("provider", "")), str(m.get("id", "")))
+            if key not in by_key:
+                by_key[key] = m
+        ranked_pairs = self.task_scorer.rank_candidates(scorer_tier, list(by_key.keys()))
+        seen_ranked = set()
+        reordered: List[Dict[str, Any]] = []
+        for pair in ranked_pairs:
+            norm_pair = (str(pair[0]), str(pair[1]))
+            if norm_pair in by_key and norm_pair not in seen_ranked:
+                seen_ranked.add(norm_pair)
+                reordered.append(by_key[norm_pair])
+        for key, model_dict in by_key.items():
+            if key not in seen_ranked:
+                reordered.append(model_dict)
+        return reordered
+
+    def record_step_progress(self, tier: str, model_spec: str) -> Optional[int]:
+        """Award +1 empirical step-progression score to `(provider, model_id)` in `tier`."""
+        scorer_tier = self._normalize_scorer_tier(tier)
+        if self.task_scorer is None or scorer_tier is None or ":" not in str(model_spec or ""):
+            return None
+        provider, model_id = str(model_spec).split(":", 1)
+        provider = provider.strip()
+        model_id = model_id.strip()
+        if not provider or not model_id:
+            return None
+        return int(self.task_scorer.record_step_progress(scorer_tier, provider, model_id))
+
+    @property
+    def local_models_enabled(self) -> bool:
+        return bool(getattr(self.router, "local_models_enabled", False))
+
+    @staticmethod
+    def _routing_debug_enabled() -> bool:
+        return os.getenv("BROUTEGPT_ROUTING_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+
+    def _write_routing_debug_event(self, event: Dict[str, Any]) -> None:
+        """Append sanitized routing/API diagnostics when explicitly enabled."""
+        if not self._routing_debug_enabled():
+            return
+        raw_path = os.getenv("BROUTEGPT_ROUTING_LOG", "broutegpt_routing_debug.jsonl")
+        path = Path(raw_path).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            row = {"timestamp": time.time(), **event}
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+        except Exception as exc:
+            print(f"[RoutingDiagnostics] Could not write {path}: {exc}", file=sys.stderr)
 
     def _is_cloud(self, model: Dict[str, Any]) -> bool:
         prov = str(model.get("provider", "")).strip().lower()
@@ -163,15 +289,11 @@ class CloudFirstRouter:
 
             def _cooldown_aware_probe(prov: str, mid: str, *a: Any, **kw: Any) -> str:
                 if self.router._cooldown_until.get((prov, mid), 0.0) > time.time():
-                    raise RuntimeError(f"429 Cooldown active for {prov}:{mid}")
+                    raise RuntimeError(f"Cooldown active for {prov}:{mid}")
                 try:
                     return orig_call(prov, mid, *a, **kw)
-                except Exception as exc:
-                    err_s = str(exc)
-                    if "429" in err_s or "rate" in err_s.lower():
-                        self.router._cooldown_until[(prov, mid)] = time.time() + 60.0
-                    elif any(c in err_s for c in ("400", "401", "403", "404")):
-                        self.router._cooldown_until[(prov, mid)] = time.time() + 600.0
+                except Exception:
+                    self.router._cooldown_until[(prov, mid)] = time.time() + 20.0
                     raise
 
             self.router.models_by_option["1"] = []
@@ -211,15 +333,27 @@ class CloudFirstRouter:
             _append_unique(deep_sorted)
 
         elif tier in ("speed", "fast_debug"):
-            _append_unique(_sort_models_by_speed(all_cloud))
+            speed_sorted = _sort_models_by_speed(all_cloud)
+            by_prov: Dict[str, List[Dict[str, Any]]] = {}
+            for m in speed_sorted:
+                by_prov.setdefault(str(m.get("provider", "")).lower(), []).append(m)
+            interleaved: List[Dict[str, Any]] = []
+            while any(by_prov.values()):
+                for prov_k in list(by_prov.keys()):
+                    if by_prov[prov_k]:
+                        interleaved.append(by_prov[prov_k].pop(0))
+            _append_unique(interleaved)
 
         else:
             _append_unique(_sort_models(all_cloud))
 
+        ordered = self._apply_task_scorer_ranking(ordered, tier)
         return ordered, task_plan
 
     def get_ollama_candidates(self, vision_only: bool = False) -> List[Dict[str, Any]]:
-        """Returns local Ollama models strictly for last-resort fallback."""
+        """Returns local Ollama models only when local models are explicitly enabled."""
+        if not self.local_models_enabled:
+            return []
         pool = [
             dict(m)
             for m in self.router.models_by_option.get("1", [])
@@ -249,10 +383,11 @@ class CloudFirstRouter:
         else:
             ranked = _sort_models(all_cloud)
 
+        ranked = self._apply_task_scorer_ranking(ranked, tier)
+
         for m in ranked:
             if (
                 self.router._cooldown_until.get((m["provider"], m["id"]), 0.0) <= now
-                and self._provider_cooldown_until.get(m["provider"], 0.0) <= now
                 and int(m.get("input_limit") or 0) > 0
             ):
                 return int(m["input_limit"])
@@ -318,8 +453,22 @@ class CloudFirstRouter:
         active = [
             m for m in candidates
             if self.router._cooldown_until.get((m["provider"], m["id"]), 0.0) <= now
-            and self._provider_cooldown_until.get(m["provider"], 0.0) <= now
         ]
+        self._write_routing_debug_event({
+            "event": "candidate_filter",
+            "stage": stage_label,
+            "candidate_count": len(candidates),
+            "active_count": len(active),
+            "candidates": [
+                {
+                    "provider": m.get("provider"),
+                    "model": m.get("id"),
+                    "model_cooldown_remaining_sec": max(0.0, round(self.router._cooldown_until.get((m.get("provider"), m.get("id")), 0.0) - now, 2)),
+                    "active": m in active,
+                }
+                for m in candidates
+            ],
+        })
         if not active:
             return None, None, [f"[{stage_label}] All {len(candidates)} candidate(s) currently in cooldown."]
 
@@ -330,8 +479,6 @@ class CloudFirstRouter:
         for idx, model in enumerate(active, 1):
             prov = model["provider"]
             mid = model["id"]
-            if self._provider_cooldown_until.get(prov, 0.0) > time.time():
-                continue
 
             effective_prompt = prompt
             if prev_attempted_model is not None and self.hook_engine is not None:
@@ -365,48 +512,107 @@ class CloudFirstRouter:
             )
             try:
                 cand_tools = native_tools if (native_tools and self._supports_native_tools(prov, mid)) else None
+
+                def _invoke_model(tool_defs: Optional[List[Dict[str, Any]]], variant: str) -> str:
+                    tool_prompt_mode = "native_functions" if tool_defs is not None else (
+                        "json_actions" if native_tools is not None else "unchanged"
+                    )
+                    request_system_prompt = (
+                        _compose_build_tool_system_prompt(
+                            system_prompt,
+                            native_tools_enabled=(tool_defs is not None),
+                            provider=prov,
+                            model_id=mid,
+                        )
+                        if native_tools is not None
+                        else system_prompt
+                    )
+                    request_meta = {
+                        "event": "api_attempt",
+                        "stage": stage_label,
+                        "candidate_index": idx,
+                        "candidate_count": len(active),
+                        "provider": prov,
+                        "model": mid,
+                        "request_variant": variant,
+                        "native_tools_enabled": bool(tool_defs),
+                        "native_tool_count": len(tool_defs or []),
+                        "temperature": temperature,
+                        "max_tokens": eff_max,
+                        "prompt_chars": len(effective_prompt),
+                        "system_prompt_chars": len(request_system_prompt or ""),
+                        "tool_prompt_mode": tool_prompt_mode,
+                        "history_message_count": len(history or []),
+                        "history_roles": [str(m.get("role", "")) for m in (history or [])],
+                        "history_chars": sum(len(str(m.get("content", ""))) for m in (history or [])),
+                    }
+                    try:
+                        if tool_defs is not None:
+                            result = self.router._call_model(
+                                prov,
+                                mid,
+                                effective_prompt,
+                                request_system_prompt,
+                                None,
+                                temperature,
+                                eff_max,
+                                image_paths=image_paths,
+                                history=history,
+                                native_tools=tool_defs,
+                            )
+                        else:
+                            result = self.router._call_model(
+                                prov,
+                                mid,
+                                effective_prompt,
+                                request_system_prompt,
+                                None,
+                                temperature,
+                                eff_max,
+                                image_paths=image_paths,
+                                history=history,
+                            )
+                    except Exception as request_exc:
+                        request_meta.update({
+                            "status": "error",
+                            "error_type": type(request_exc).__name__,
+                            "error": str(request_exc)[:5000],
+                            "http_status": getattr(request_exc, "status_code", None),
+                            "endpoint": getattr(request_exc, "endpoint", None),
+                            "request_id": getattr(request_exc, "request_id", None),
+                            "response_body": getattr(request_exc, "response_body", None),
+                        })
+                        self._write_routing_debug_event(request_meta)
+                        raise
+                    request_meta.update({"status": "ok", "response_chars": len(result or "")})
+                    self._write_routing_debug_event(request_meta)
+                    return result
+
                 try:
-                    if cand_tools is not None:
-                        text = self.router._call_model(
-                            prov,
-                            mid,
-                            effective_prompt,
-                            system_prompt,
-                            None,
-                            temperature,
-                            eff_max,
-                            image_paths=image_paths,
-                            history=history,
-                            native_tools=cand_tools,
-                        )
-                    else:
-                        text = self.router._call_model(
-                            prov,
-                            mid,
-                            effective_prompt,
-                            system_prompt,
-                            None,
-                            temperature,
-                            eff_max,
-                            image_paths=image_paths,
-                            history=history,
-                        )
+                    text = _invoke_model(cand_tools, "native_tools" if cand_tools is not None else "plain")
                 except Exception as tool_exc:
-                    if cand_tools is not None and any(
-                        k in str(tool_exc).lower()
-                        for k in ("tool", "function", "400", "422", "unsupported", "invalid")
-                    ):
-                        text = self.router._call_model(
-                            prov,
-                            mid,
-                            effective_prompt,
-                            system_prompt,
-                            None,
-                            temperature,
-                            eff_max,
-                            image_paths=image_paths,
-                            history=history,
+                    tool_http_status = getattr(tool_exc, "status_code", None)
+                    # For structured HTTP failures, preserve the old retry policy based on
+                    # 400/422 only. Do not trigger a tool retry just because a 5xx response
+                    # body happens to contain words such as "tool" or "unsupported".
+                    should_retry_without_tools = (
+                        tool_http_status in (400, 422)
+                        if tool_http_status is not None
+                        else any(
+                            k in str(tool_exc).lower()
+                            for k in ("tool", "function", "400", "422", "unsupported", "invalid")
                         )
+                    )
+                    if cand_tools is not None and should_retry_without_tools:
+                        self._write_routing_debug_event({
+                            "event": "native_tools_retry",
+                            "stage": stage_label,
+                            "provider": prov,
+                            "model": mid,
+                            "reason": str(tool_exc)[:1500],
+                            "retry_variant": "plain_without_tools",
+                        })
+                        text = _invoke_model(None, "plain_without_tools_retry")
                     else:
                         raise
 
@@ -420,6 +626,15 @@ class CloudFirstRouter:
                 if validator is not None:
                     val_err = validator(text)
                     if val_err:
+                        self._write_routing_debug_event({
+                            "event": "output_validation_failure",
+                            "stage": stage_label,
+                            "provider": prov,
+                            "model": mid,
+                            "validator_error": str(val_err)[:2000],
+                            "response_chars": len(text or ""),
+                            "output_preview": (text or "")[:1600],
+                        })
                         raise ValueError(f"Validator rejected output: {val_err}")
 
                 elapsed = round(time.perf_counter() - t0, 2)
@@ -453,27 +668,29 @@ class CloudFirstRouter:
             except Exception as exc:
                 err_str = str(exc)
                 elapsed = round(time.perf_counter() - t0, 2)
-                if "429" in err_str or "rate" in err_str.lower() or "quota" in err_str.lower():
-                    self.router._cooldown_until[(prov, mid)] = time.time() + 60.0
-                elif "Validator rejected output" in err_str:
-                    self.router._cooldown_until[(prov, mid)] = time.time() + 120.0
-                elif any(code in err_str for code in ("400", "402", "404", "not found", "No endpoints")):
-                    self.router._cooldown_until[(prov, mid)] = time.time() + 86400.0
-                    for opt_k, items in self.router.models_by_option.items():
-                        self.router.models_by_option[opt_k] = [
-                            x for x in items if not (x.get("provider") == prov and x.get("id") == mid)
-                        ]
-                    if hasattr(self.router, "_save_cache"):
-                        self.router._save_cache()
-                elif any(code in err_str for code in ("401", "403", "No connection adapters")):
-                    self._provider_cooldown_until[prov] = time.time() + 300.0
+                self.router._cooldown_until[(prov, mid)] = time.time() + 20.0
+
+                self._write_routing_debug_event({
+                    "event": "fallback_decision",
+                    "stage": stage_label,
+                    "provider": prov,
+                    "model": mid,
+                    "error_type": type(exc).__name__,
+                    "http_status": getattr(exc, "status_code", None),
+                    "error": err_str[:5000],
+                    "cooldown_action": "model_cooldown_20s",
+                })
 
                 self.call_log.append({
                     "timestamp": time.time(),
                     "stage": stage_label,
                     "model": f"{prov}:{mid}",
                     "status": "error",
-                    "error": err_str[:240],
+                    "error": err_str[:5000],
+                    "http_status": getattr(exc, "status_code", None),
+                    "request_id": getattr(exc, "request_id", None),
+                    "endpoint": getattr(exc, "endpoint", None),
+                    "response_body": getattr(exc, "response_body", None),
                     "latency_sec": elapsed,
                 })
                 prev_attempted_model = f"{prov}:{mid}"
@@ -509,6 +726,8 @@ class CloudFirstRouter:
           1. Exhausts all active cloud models for the selected tier.
           2. Only if EVERY cloud candidate fails or is in cooldown, falls back to local Ollama.
         """
+        self.last_winning_tier = None
+        self.last_winning_model = None
         vision_only = bool(image_paths)
         cloud_list, task_plan = self.get_cloud_candidates(
             prompt=prompt,
@@ -533,17 +752,57 @@ class CloudFirstRouter:
             native_tools=tool_defs,
         )
         if text is not None and used_model is not None:
+            self.last_winning_tier = tier
+            self.last_winning_model = used_model
             return text, used_model
 
+        print(
+            f"[Cloud Exhausted] All {len(cloud_list)} cloud candidate(s) exhausted — "
+            "running Reconfiguration Drive (r) and resuming cloud routing automatically..."
+        )
+        self.router._cooldown_until.clear()
+        self.router.discover_and_cache_models()
+        refreshed_cloud_list, refreshed_plan = self.get_cloud_candidates(
+            prompt=prompt,
+            tier=tier,
+            system_prompt=system_prompt,
+            vision_only=vision_only,
+            explicit_max_tokens=max_tokens,
+            history=history,
+        )
+        text, used_model, reconfig_errors = self._try_candidate_list(
+            candidates=refreshed_cloud_list,
+            prompt=prompt,
+            system_prompt=system_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            task_plan=refreshed_plan,
+            history=history,
+            validator=validator,
+            image_paths=image_paths,
+            stage_label=f"CLOUD:{tier}:RECONFIGURED",
+            native_tools=tool_defs,
+        )
+        if text is not None and used_model is not None:
+            self.last_winning_tier = tier
+            self.last_winning_model = used_model
+            return text, used_model
+
+        combined_cloud_errors = cloud_errors + reconfig_errors
         ollama_list = self.get_ollama_candidates(vision_only=vision_only)
         if not ollama_list:
+            local_note = (
+                "local models are disabled by default (pass --local-models or press 'l' in CLI to enable)"
+                if not self.local_models_enabled
+                else "no local Ollama models are available"
+            )
             raise RuntimeError(
-                "All eligible cloud models failed/429 and no local Ollama models are available.\n"
-                + "\n".join(cloud_errors[-10:])
+                f"All eligible cloud models remained exhausted after Reconfiguration Drive and {local_note}.\n"
+                + "\n".join(combined_cloud_errors[-10:])
             )
 
         print(
-            f"[Fallback -> Local Ollama] Cloud pool exhausted ({len(cloud_list)} models) -> "
+            f"[Fallback -> Local Ollama] Reconfigured cloud pool exhausted ({len(refreshed_cloud_list)} models) -> "
             f"trying local Ollama ({len(ollama_list)} model(s))..."
         )
         self._ensure_ollama_running()
@@ -560,9 +819,11 @@ class CloudFirstRouter:
             stage_label="OLLAMA:LAST_RESORT",
         )
         if text is not None and used_model is not None:
+            self.last_winning_tier = tier
+            self.last_winning_model = used_model
             return text, used_model
 
         raise RuntimeError(
-            "Both cloud pool and last-resort local Ollama models failed:\n"
-            + "\n".join((cloud_errors[-5:] + ollama_errors[-5:]))
+            "Both reconfigured cloud pool and local Ollama models failed:\n"
+            + "\n".join((combined_cloud_errors[-5:] + ollama_errors[-5:]))
         )
