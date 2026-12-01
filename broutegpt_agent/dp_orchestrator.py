@@ -343,6 +343,11 @@ class DPOrchestrator:
             active_router.set_task_scorer(scorer)
         else:
             active_router.task_scorer = scorer
+        feedback_csv = self.state_dir / "model_api_feedback.csv"
+        if hasattr(active_router, "set_feedback_csv_path"):
+            active_router.set_feedback_csv_path(feedback_csv)
+        else:
+            active_router.feedback_csv_path = feedback_csv
         return scorer
 
     def _award_step_progression(
@@ -602,6 +607,8 @@ class DPOrchestrator:
                 self.stream.append("rules", rules_text, dp_index=0)
 
         for step in range(1, self.max_steps_per_dp + 1):
+            if hasattr(self.router, "set_feedback_context"):
+                self.router.set_feedback_context(dp_id=dp_id, step=step)
             tier = self._select_step_tier(
                 step=step,
                 consecutive_failures=consecutive_failures,
@@ -1191,6 +1198,8 @@ class DPOrchestrator:
 
         if resume and self.plan_path.exists():
             self._configure_task_scorer(reset=False)
+            if hasattr(self.router, "set_feedback_context"):
+                self.router.set_feedback_context(dp_id=0, step=0, run_mode="resume")
             plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
             self.stream.append("note", "Resumed existing dp_plan.json run.", dp_index=0)
             rules_text = self._load_project_rules()
@@ -1199,6 +1208,8 @@ class DPOrchestrator:
             print("[Resume] Loaded existing dp_plan.json")
         else:
             self._configure_task_scorer(reset=True)
+            if hasattr(self.router, "set_feedback_context"):
+                self.router.set_feedback_context(dp_id=0, step=0, run_mode="build")
             self.stream.append("goal", f"{goal}\n\nStaged Inputs:\n{input_summary}", dp_index=0)
             rules_text = self._load_project_rules()
             if rules_text:
@@ -1240,6 +1251,10 @@ class DPOrchestrator:
                 max_parallel_workers=1,
             )
             wt_orch._configure_task_scorer(reset=True, target_router=wt_router)
+            if hasattr(wt_router, "set_feedback_csv_path"):
+                wt_router.set_feedback_csv_path(self.state_dir / "model_api_feedback.csv")
+            if hasattr(wt_router, "set_feedback_context"):
+                wt_router.set_feedback_context(dp_id=wt_id, step=0, run_mode="parallel_worktree")
             wt_orch.stream.append("goal", f"{goal}\n\nStaged Inputs:\n{input_summary}", dp_index=0)
             prereq_ids = [
                 int(dep)

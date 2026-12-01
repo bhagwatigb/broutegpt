@@ -1,9 +1,13 @@
+import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -94,6 +98,94 @@ def _compose_build_tool_system_prompt(
     return f"{base}{mode}" if base else mode.lstrip()
 
 
+MODEL_API_FEEDBACK_COLUMNS = [
+    "timestamp",
+    "run_mode",
+    "dp_id",
+    "step",
+    "tier",
+    "stage",
+    "attempt_index",
+    "provider",
+    "model_id",
+    "model",
+    "outcome",
+    "http_status",
+    "error_category",
+    "input_tokens",
+    "output_tokens",
+    "attempt_duration_sec",
+    "cumulative_reroute_time_sec",
+    "reroutes_before_event",
+    "reroute_reason",
+]
+
+
+def _sanitize_feedback_reason(text: str, max_len: int = 400) -> str:
+    cleaned = re.sub(
+        r"([?&](?:key|api_key|apikey|token)=)[^&\s'\"]+",
+        r"\1REDACTED",
+        str(text or ""),
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1REDACTED", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b(?:AIza[0-9A-Za-z_\-]{16,}|gsk_[0-9A-Za-z_\-]{16,}|sk-or-v1-[0-9A-Za-z_\-]{16,}|nvapi-[0-9A-Za-z_\-]{16,}|hf_[0-9A-Za-z_\-]{16,})\b",
+        "REDACTED_KEY",
+        cleaned,
+    )
+    single_line = " ".join(cleaned.split())
+    return single_line[:max_len]
+
+
+def _classify_feedback_error(exc: BaseException) -> tuple[str, str]:
+    raw_status = getattr(exc, "status_code", None)
+    msg = str(exc or "")
+    low = msg.lower()
+
+    status_str = ""
+    if raw_status is not None:
+        status_str = str(int(raw_status))
+    else:
+        m = re.search(
+            r"(?:http(?:\s+error)?|status(?:_code)?|error)\s*[:=]?\s*(400|401|403|404|408|413|422|429|500|502|503|504)\b",
+            low,
+        )
+        if not m:
+            m = re.search(
+                r"\b(429|504|503|502|500|413|404|403|401)\b(?=\s*(?:too many|gateway|service|bad gateway|internal|payload|not found|forbidden|unauthorized|error))",
+                low,
+            )
+        if m:
+            status_str = m.group(1)
+
+    if "validator rejected output" in low:
+        return status_str, "validator_rejected"
+    if "repetition loop" in low:
+        return status_str, "repetition_loop"
+    if any(k in low for k in ("context length", "maximum context", "too many tokens", "token limit", "context_length_exceeded")) or status_str == "413":
+        return status_str or "413", "context_overflow"
+    if status_str == "429" or "rate limit" in low or "quota" in low:
+        return status_str or "429", "rate_limit_429"
+    if status_str == "504" or "gateway timeout" in low:
+        return status_str or "504", "gateway_timeout_504"
+    if status_str == "404" or "not found" in low or "no endpoints" in low:
+        return status_str or "404", "not_found_404"
+    if status_str == "403" or "forbidden" in low:
+        return status_str or "403", "forbidden_403"
+    if status_str == "401" or "unauthorized" in low or "invalid api key" in low:
+        return status_str or "401", "unauthorized_401"
+    if status_str in ("400", "422"):
+        return status_str, "bad_request_" + status_str
+    if status_str in ("500", "502", "503"):
+        return status_str, "server_error_" + status_str
+    if isinstance(exc, TimeoutError) or "timed out" in low or "timeout" in low:
+        return status_str, "timeout"
+    if "cooldown active" in low:
+        return status_str, "cooldown_active"
+    return status_str, type(exc).__name__
+
+
 class CloudFirstRouter:
     """
     Wraps FreeLLMRouter so all eligible cloud models (Gemini, Groq, OpenRouter,
@@ -111,6 +203,7 @@ class CloudFirstRouter:
         hook_engine: Optional[Any] = None,
         local_models_enabled: Optional[bool] = None,
         task_scorer: Optional[Any] = None,
+        feedback_csv_path: Optional[str | Path] = None,
         **router_kwargs: Any,
     ) -> None:
         if router is None and local_models_enabled is not None:
@@ -120,6 +213,11 @@ class CloudFirstRouter:
             self.router.set_local_models_enabled(bool(local_models_enabled))
         self.hook_engine = hook_engine
         self.task_scorer = task_scorer
+        self.feedback_csv_path: Optional[Path] = (
+            Path(feedback_csv_path).expanduser().resolve() if feedback_csv_path is not None else None
+        )
+        self._feedback_lock = threading.Lock()
+        self._feedback_context: Dict[str, Any] = {"dp_id": 0, "step": 0, "run_mode": "direct"}
         self.last_winning_tier: Optional[str] = None
         self.last_winning_model: Optional[str] = None
         self.call_log: List[Dict[str, Any]] = []
@@ -127,6 +225,79 @@ class CloudFirstRouter:
     def set_task_scorer(self, task_scorer: Optional[Any]) -> None:
         """Attach or replace the task-isolated empirical model scorer."""
         self.task_scorer = task_scorer
+
+    def set_feedback_csv_path(self, csv_path: Optional[str | Path]) -> None:
+        """Set the persistent per-project model_api_feedback.csv path (never deleted across runs)."""
+        self.feedback_csv_path = Path(csv_path).expanduser().resolve() if csv_path is not None else None
+
+    def set_feedback_context(
+        self,
+        *,
+        dp_id: Optional[int] = None,
+        step: Optional[int] = None,
+        run_mode: Optional[str] = None,
+    ) -> None:
+        """Update active DP/step/run_mode metadata attached to subsequent API feedback rows."""
+        if dp_id is not None:
+            self._feedback_context["dp_id"] = int(dp_id)
+        if step is not None:
+            self._feedback_context["step"] = int(step)
+        if run_mode is not None:
+            self._feedback_context["run_mode"] = str(run_mode)
+
+    def _append_model_api_feedback(
+        self,
+        *,
+        tier: str,
+        stage: str,
+        attempt_index: int,
+        provider: str,
+        model_id: str,
+        outcome: str,
+        http_status: str,
+        error_category: str,
+        input_tokens: int,
+        output_tokens: int,
+        attempt_duration_sec: float,
+        cumulative_reroute_time_sec: float,
+        reroutes_before_event: int,
+        reroute_reason: str,
+    ) -> None:
+        """Append one telemetry/reroute row to `<project_dir>/.broutegpt/model_api_feedback.csv`."""
+        if self.feedback_csv_path is None:
+            return
+        try:
+            with self._feedback_lock:
+                self.feedback_csv_path.parent.mkdir(parents=True, exist_ok=True)
+                write_header = (not self.feedback_csv_path.exists()) or self.feedback_csv_path.stat().st_size == 0
+                row = {
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "run_mode": self._feedback_context.get("run_mode", "direct"),
+                    "dp_id": self._feedback_context.get("dp_id", 0),
+                    "step": self._feedback_context.get("step", 0),
+                    "tier": tier,
+                    "stage": stage,
+                    "attempt_index": attempt_index,
+                    "provider": provider,
+                    "model_id": model_id,
+                    "model": f"{provider}:{model_id}",
+                    "outcome": outcome,
+                    "http_status": http_status,
+                    "error_category": error_category,
+                    "input_tokens": int(input_tokens),
+                    "output_tokens": int(output_tokens),
+                    "attempt_duration_sec": round(float(attempt_duration_sec), 3),
+                    "cumulative_reroute_time_sec": round(float(cumulative_reroute_time_sec), 3),
+                    "reroutes_before_event": int(reroutes_before_event),
+                    "reroute_reason": _sanitize_feedback_reason(reroute_reason),
+                }
+                with self.feedback_csv_path.open("a", newline="", encoding="utf-8") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=MODEL_API_FEEDBACK_COLUMNS)
+                    if write_header:
+                        writer.writeheader()
+                    writer.writerow(row)
+        except Exception as exc:
+            print(f"[ModelAPIFeedback] Could not append to {self.feedback_csv_path}: {exc}", file=sys.stderr)
 
     @staticmethod
     def _normalize_scorer_tier(tier: str) -> Optional[str]:
@@ -447,7 +618,11 @@ class CloudFirstRouter:
         image_paths: Optional[List[str]],
         stage_label: str,
         native_tools: Optional[List[Dict[str, Any]]] = None,
+        tier_name: str = "smart",
+        query_start_time: Optional[float] = None,
+        prior_reroutes: int = 0,
     ) -> tuple[Optional[str], Optional[str], List[str]]:
+
 
         now = time.time()
         active = [
@@ -475,10 +650,13 @@ class CloudFirstRouter:
         is_tty = sys.stdout.isatty()
         errors: List[str] = []
         prev_attempted_model: Optional[str] = None
+        q_start = query_start_time if query_start_time is not None else time.perf_counter()
+        hist_text_shared = "\n".join(m.get("content", "") for m in (history or []))
 
         for idx, model in enumerate(active, 1):
             prov = model["provider"]
             mid = model["id"]
+            est_input_tokens = _estimate_text_tokens(f"{system_prompt or ''}\n{hist_text_shared}\n{prompt}")
 
             effective_prompt = prompt
             if prev_attempted_model is not None and self.hook_engine is not None:
@@ -604,6 +782,23 @@ class CloudFirstRouter:
                         )
                     )
                     if cand_tools is not None and should_retry_without_tools:
+                        retry_status, retry_cat = _classify_feedback_error(tool_exc)
+                        self._append_model_api_feedback(
+                            tier=tier_name,
+                            stage=stage_label,
+                            attempt_index=idx,
+                            provider=prov,
+                            model_id=mid,
+                            outcome="native_tools_retry",
+                            http_status=retry_status,
+                            error_category=retry_cat,
+                            input_tokens=est_input_tokens,
+                            output_tokens=0,
+                            attempt_duration_sec=time.perf_counter() - t0,
+                            cumulative_reroute_time_sec=time.perf_counter() - q_start,
+                            reroutes_before_event=prior_reroutes + len(errors),
+                            reroute_reason=str(tool_exc),
+                        )
                         self._write_routing_debug_event({
                             "event": "native_tools_retry",
                             "stage": stage_label,
@@ -644,10 +839,26 @@ class CloudFirstRouter:
                 if api_p > 0 or api_c > 0:
                     p_tokens, c_tokens, tok_src = api_p, api_c, "api"
                 else:
-                    hist_text = "\n".join(m.get("content", "") for m in (history or []))
-                    p_tokens = _estimate_text_tokens(f"{system_prompt or ''}\n{hist_text}\n{prompt}")
+                    p_tokens = est_input_tokens
                     c_tokens = _estimate_text_tokens(text)
                     tok_src = "estimated"
+                total_reroutes = prior_reroutes + len(errors)
+                self._append_model_api_feedback(
+                    tier=tier_name,
+                    stage=stage_label,
+                    attempt_index=idx,
+                    provider=prov,
+                    model_id=mid,
+                    outcome="success_after_reroute" if total_reroutes > 0 else "success",
+                    http_status="",
+                    error_category="none",
+                    input_tokens=p_tokens,
+                    output_tokens=c_tokens,
+                    attempt_duration_sec=time.perf_counter() - t0,
+                    cumulative_reroute_time_sec=time.perf_counter() - q_start,
+                    reroutes_before_event=total_reroutes,
+                    reroute_reason="",
+                )
                 self.call_log.append({
                     "timestamp": time.time(),
                     "stage": stage_label,
@@ -668,6 +879,23 @@ class CloudFirstRouter:
             except Exception as exc:
                 err_str = str(exc)
                 elapsed = round(time.perf_counter() - t0, 2)
+                http_code, err_cat = _classify_feedback_error(exc)
+                self._append_model_api_feedback(
+                    tier=tier_name,
+                    stage=stage_label,
+                    attempt_index=idx,
+                    provider=prov,
+                    model_id=mid,
+                    outcome="rerouted_error",
+                    http_status=http_code,
+                    error_category=err_cat,
+                    input_tokens=est_input_tokens,
+                    output_tokens=0,
+                    attempt_duration_sec=time.perf_counter() - t0,
+                    cumulative_reroute_time_sec=time.perf_counter() - q_start,
+                    reroutes_before_event=prior_reroutes + len(errors),
+                    reroute_reason=err_str,
+                )
                 self.router._cooldown_until[(prov, mid)] = time.time() + 20.0
 
                 self._write_routing_debug_event({
@@ -728,6 +956,7 @@ class CloudFirstRouter:
         """
         self.last_winning_tier = None
         self.last_winning_model = None
+        query_t0 = time.perf_counter()
         vision_only = bool(image_paths)
         cloud_list, task_plan = self.get_cloud_candidates(
             prompt=prompt,
@@ -750,6 +979,9 @@ class CloudFirstRouter:
             image_paths=image_paths,
             stage_label=f"CLOUD:{tier}",
             native_tools=tool_defs,
+            tier_name=tier,
+            query_start_time=query_t0,
+            prior_reroutes=0,
         )
         if text is not None and used_model is not None:
             self.last_winning_tier = tier
@@ -782,6 +1014,9 @@ class CloudFirstRouter:
             image_paths=image_paths,
             stage_label=f"CLOUD:{tier}:RECONFIGURED",
             native_tools=tool_defs,
+            tier_name=tier,
+            query_start_time=query_t0,
+            prior_reroutes=len(cloud_errors),
         )
         if text is not None and used_model is not None:
             self.last_winning_tier = tier
@@ -817,6 +1052,9 @@ class CloudFirstRouter:
             validator=validator,
             image_paths=image_paths,
             stage_label="OLLAMA:LAST_RESORT",
+            tier_name=tier,
+            query_start_time=query_t0,
+            prior_reroutes=len(combined_cloud_errors),
         )
         if text is not None and used_model is not None:
             self.last_winning_tier = tier
