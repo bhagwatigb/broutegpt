@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from .checkpoint_manager import CheckpointManager
 from .code_editor import CodeEditor, normalize_action_batch, parse_agent_action, validate_action_json
 from .condenser import RollingCondenser
+from .context_compiler import ContextCompiler
 from .event_stream import EventStream
 from .hook_engine import HookEngine
 from .input_inspector import InputInspector
@@ -62,6 +63,12 @@ Choose strictly from these action schemas (used directly or inside `"actions": [
    {"thought": "Hydrating the schema for the MCP database tool before invoking it.", "action": "load_mcp_tool", "name": "server__tool_name"}
 12. Invoke an external MCP tool after inspecting its schema:
    {"thought": "Calling the external MCP tool with validated arguments.", "action": "call_mcp_tool", "name": "server__tool_name", "arguments": {"key": "value"}}
+13. Inspect compact AST signatures & line spans of a Python file:
+   {"thought": "Checking AST outline of config.py.", "action": "outline_file", "path": "broutegpt_core/config.py"}
+14. Read exact source of one symbol (function, constant, class, or Class.method) and wake Gear-2 mediator if needed:
+   {"thought": "Expanding load_all_api_keys body.", "action": "read_symbol", "path": "broutegpt_core/config.py", "symbol": "load_all_api_keys"}
+15. Atomically replace a single Python symbol with AST syntax check and rollback:
+   {"thought": "Updating load_all_api_keys cleanly.", "action": "patch_symbol", "path": "broutegpt_core/config.py", "symbol": "load_all_api_keys", "content": "def load_all_api_keys(...): ..."}
 
 Rules:
 - Never ask questions or wait for confirmation.
@@ -104,6 +111,8 @@ def _validate_plan_json(raw_text: str) -> Optional[str]:
 
 
 MCP_ACTIONS = {"load_mcp_tool", "call_mcp_tool"}
+AST_ACTIONS = {"outline_file", "read_symbol", "patch_symbol"}
+EXTENDED_ACTIONS = MCP_ACTIONS | AST_ACTIONS
 
 
 def _validate_step_action(raw_text: str) -> Optional[str]:
@@ -114,7 +123,7 @@ def _validate_step_action(raw_text: str) -> Optional[str]:
     items = obj.get("actions") if isinstance(obj.get("actions"), list) else [obj]
     if not items:
         return "Action payload cannot be empty."
-    if not any(isinstance(it, dict) and it.get("action") in MCP_ACTIONS for it in items):
+    if not any(isinstance(it, dict) and it.get("action") in EXTENDED_ACTIONS for it in items):
         return validate_action_json(raw_text)
     for idx, it in enumerate(items[:6], 1):
         if not isinstance(it, dict) or not it.get("action"):
@@ -129,6 +138,19 @@ def _validate_step_action(raw_text: str) -> Optional[str]:
             args = it.get("arguments")
             if args is not None and not isinstance(args, dict):
                 return f"Action #{idx} (call_mcp_tool) 'arguments' must be a JSON object."
+        elif act == "outline_file":
+            if not str(it.get("path") or "").strip():
+                return f"Action #{idx} (outline_file) requires 'path'."
+        elif act == "read_symbol":
+            if not str(it.get("path") or "").strip() or not str(it.get("symbol") or "").strip():
+                return f"Action #{idx} (read_symbol) requires 'path' and 'symbol'."
+        elif act == "patch_symbol":
+            if (
+                not str(it.get("path") or "").strip()
+                or not str(it.get("symbol") or "").strip()
+                or not str(it.get("content") or "").strip()
+            ):
+                return f"Action #{idx} (patch_symbol) requires 'path', 'symbol', and 'content'."
         else:
             sub_err = validate_action_json(json.dumps(it, ensure_ascii=False))
             if sub_err:
@@ -139,7 +161,7 @@ def _validate_step_action(raw_text: str) -> Optional[str]:
 def _parse_step_action(raw_text: str) -> Dict[str, Any]:
     obj = _extract_json_object(raw_text)
     items = obj.get("actions") if isinstance(obj.get("actions"), list) else [obj]
-    if any(isinstance(it, dict) and it.get("action") in MCP_ACTIONS for it in items):
+    if any(isinstance(it, dict) and it.get("action") in EXTENDED_ACTIONS for it in items):
         return obj
     return parse_agent_action(raw_text)
 
@@ -147,9 +169,9 @@ def _parse_step_action(raw_text: str) -> Dict[str, Any]:
 def _normalize_step_batch(action_obj: Dict[str, Any]) -> List[Dict[str, Any]]:
     if isinstance(action_obj.get("actions"), list):
         items = [it for it in action_obj["actions"][:6] if isinstance(it, dict)]
-        if any(it.get("action") in MCP_ACTIONS for it in items):
+        if any(it.get("action") in EXTENDED_ACTIONS for it in items):
             return items
-    if action_obj.get("action") in MCP_ACTIONS:
+    if action_obj.get("action") in EXTENDED_ACTIONS:
         return [action_obj]
     return normalize_action_batch(action_obj)
 
@@ -303,6 +325,7 @@ class DPOrchestrator:
         self.checkpoints = CheckpointManager(self.project_root, auto_main_git=auto_main_git)
         self.mapper = RepoMapper(self.executor)
         self.editor = CodeEditor(self.executor)
+        self.context_compiler = ContextCompiler(self.project_root)
 
         self.max_steps_per_dp = max_steps_per_dp
         self.max_dps = max_dps
@@ -562,7 +585,9 @@ class DPOrchestrator:
             script_name = f"verify_dp{k}.py"
             script_path = self.project_root / script_name
             if not script_path.exists():
-                return False, f"Missing required verification script `{script_name}`."
+                if int(k) == int(up_to_dp):
+                    return False, f"Missing required verification script `{script_name}`."
+                continue
             res = self.executor.run(f"python3 {script_name}")
             logs.append(f"=== {script_name} (exit={res.exit_code}, {res.duration_sec}s) ===\n{res.format_for_llm(4000)}")
             if not res.ok:
@@ -601,6 +626,8 @@ class DPOrchestrator:
         did_auto_rollback = False
         has_written_code = False
         consecutive_reads = 0
+        requested_symbols: List[str] = []
+        last_failure_note = ""
         if self.stream.latest_by_kind("rules") is None:
             rules_text = self._load_project_rules()
             if rules_text:
@@ -614,7 +641,7 @@ class DPOrchestrator:
                 consecutive_failures=consecutive_failures,
                 has_written_code=has_written_code,
             )
-            fallback_budget = 32000 if tier == "speed" else 48000
+            fallback_budget = 5500 if tier in ("speed", "fast_debug") else 16000
             compiled = self.condenser.compile_history(
                 self.stream,
                 target_token_budget=fallback_budget,
@@ -623,19 +650,33 @@ class DPOrchestrator:
                 tier=tier,
             )
 
-            repo_map = self.mapper.build_map(max_chars=6500)
+            ctx_pack = self.context_compiler.compile_dp_context(
+                dp=dp,
+                router=self.router,
+                consecutive_failures=consecutive_failures,
+                failure_note=last_failure_note,
+                need_symbols=requested_symbols if requested_symbols else None,
+            )
+            requested_symbols = []
+            ast_context_block = ctx_pack.get("context_text", "")
+            if not ast_context_block.strip():
+                ast_context_block = self.mapper.build_map(max_chars=3500)
+
             mcp_index = self.mcp.get_prompt_index()
             mcp_section = f"{mcp_index}\n\n" if mcp_index else ""
+            goal_compact = str(goal or "").strip()
+            if len(goal_compact) > 600:
+                goal_compact = goal_compact[:600] + " ..."
             turn_prompt = (
-                f"ACTIVE DECISION POINT: DP {dp_id} — {title} (Step {step}/{self.max_steps_per_dp}, Escalation Tier: {tier})\n"
-                f"GOAL: {goal}\n\n"
+                f"ACTIVE DECISION POINT: DP {dp_id} — {title} (Step {step}/{self.max_steps_per_dp}, Tier: {tier}, ContextGear: {ctx_pack.get('gear', 1)})\n"
+                f"GOAL: {goal_compact}\n\n"
                 f"DP {dp_id} REQUIREMENTS:\n"
                 f"- Description: {dp.get('description', '')}\n"
                 f"- Deliverables: {json.dumps(dp.get('deliverables', []))}\n"
                 f"- Verification Criteria: {dp.get('verification_criteria', '')}\n"
                 f"- Mandatory Verification Script: `{verify_script}`\n\n"
                 f"INPUT FILES:\n{input_summary}\n\n"
-                f"CURRENT WORKSPACE REPO MAP:\n{repo_map}\n\n"
+                f"{ast_context_block}\n\n"
                 f"{mcp_section}"
                 + "Choose your next single JSON action or action batch (`actions: [...]`) and include a concise `thought` explaining what you found and what you are changing or testing."
             )
@@ -867,6 +908,73 @@ class DPOrchestrator:
                         sub_failed = True
                         obs_text = f"ERROR listing {rel_path}: {exc}"
                         print(f"  List Error   : {rel_path} -> {exc}")
+                    if sub_failed and is_batch and batch_idx + 1 < len(sub_actions):
+                        obs_text += f"\n[BATCH HALTED]: Stopped after action {batch_idx + 1}/{len(sub_actions)} failed."
+                    self.stream.append("observation", obs_text, dp_index=dp_id)
+
+                elif act == "outline_file":
+                    rel_path = str(sub_action.get("path") or "")
+                    try:
+                        obs_text = self.context_compiler.outline_file(rel_path)
+                        print(f"  AST Outline  : {rel_path}")
+                    except Exception as exc:
+                        sub_failed = True
+                        obs_text = f"ERROR outlining {rel_path}: {exc}"
+                        print(f"  Outline Err  : {rel_path} -> {exc}")
+                    if sub_failed and is_batch and batch_idx + 1 < len(sub_actions):
+                        obs_text += f"\n[BATCH HALTED]: Stopped after action {batch_idx + 1}/{len(sub_actions)} failed."
+                    self.stream.append("observation", obs_text, dp_index=dp_id)
+
+                elif act == "read_symbol":
+                    rel_path = str(sub_action.get("path") or "")
+                    sym_name = str(sub_action.get("symbol") or "").strip()
+                    try:
+                        obs_text = self.context_compiler.read_symbol(rel_path, sym_name)
+                        self.editor.record_read(rel_path)
+                        if sym_name and sym_name not in requested_symbols:
+                            requested_symbols.append(sym_name)
+                        print(f"  Read Symbol  : {rel_path}::{sym_name}")
+                    except Exception as exc:
+                        sub_failed = True
+                        obs_text = f"ERROR reading symbol {rel_path}::{sym_name}: {exc}"
+                        print(f"  Symbol Err   : {rel_path}::{sym_name} -> {exc}")
+                    if sub_failed and is_batch and batch_idx + 1 < len(sub_actions):
+                        obs_text += f"\n[BATCH HALTED]: Stopped after action {batch_idx + 1}/{len(sub_actions)} failed."
+                    self.stream.append("observation", obs_text, dp_index=dp_id)
+
+                elif act == "patch_symbol":
+                    rel_path = str(sub_action.get("path") or "")
+                    sym_name = str(sub_action.get("symbol") or "").strip()
+                    new_src = str(sub_action.get("content") or "")
+                    try:
+                        patch_res = self.context_compiler.apply_symbol_patch(rel_path, sym_name, new_src)
+                        self.checkpoints.capture(
+                            dp_index=dp_id,
+                            event_id=act_ev.id,
+                            label=f"patch_symbol:{rel_path}::{sym_name}",
+                            model=used_model,
+                        )
+                        if patch_res.get("ok"):
+                            consecutive_failures = 0
+                            consecutive_reads = 0
+                            has_written_code = True
+                            obs_text = (
+                                f"SYMBOL PATCHED: {rel_path}::{sym_name} "
+                                f"(old lines {patch_res['old_span'][0]}..{patch_res['old_span'][1]} -> {patch_res['new_lines']} lines) — AST syntax check PASSED"
+                            )
+                            print(f"  Patched Sym  : {rel_path}::{sym_name} — AST syntax check PASSED")
+                        else:
+                            consecutive_failures += 1
+                            sub_failed = True
+                            last_failure_note = str(patch_res.get("error", ""))
+                            obs_text = f"ERROR patching symbol {rel_path}::{sym_name} (rolled back): {patch_res.get('error')}"
+                            print(f"  Sym Patch Err: {rel_path}::{sym_name} -> {patch_res.get('error')}")
+                    except Exception as exc:
+                        consecutive_failures += 1
+                        sub_failed = True
+                        last_failure_note = str(exc)
+                        obs_text = f"ERROR patching symbol {rel_path}::{sym_name}: {exc}"
+                        print(f"  Sym Patch Err: {rel_path}::{sym_name} -> {exc}")
                     if sub_failed and is_batch and batch_idx + 1 < len(sub_actions):
                         obs_text += f"\n[BATCH HALTED]: Stopped after action {batch_idx + 1}/{len(sub_actions)} failed."
                     self.stream.append("observation", obs_text, dp_index=dp_id)

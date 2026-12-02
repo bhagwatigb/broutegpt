@@ -221,6 +221,8 @@ class CloudFirstRouter:
         self.last_winning_tier: Optional[str] = None
         self.last_winning_model: Optional[str] = None
         self.call_log: List[Dict[str, Any]] = []
+        self._session_model_penalties: Dict[tuple[str, str], int] = {}
+        self._session_provider_penalties: Dict[str, int] = {}
 
     def set_task_scorer(self, task_scorer: Optional[Any]) -> None:
         """Attach or replace the task-isolated empirical model scorer."""
@@ -308,16 +310,88 @@ class CloudFirstRouter:
             return "speed"
         return None
 
+    def _record_session_health(
+        self,
+        provider: str,
+        model_id: str,
+        *,
+        succeeded: bool,
+        http_status: str = "",
+        error_category: str = "",
+    ) -> None:
+        """Update in-memory session tie-breaker penalties (never deletes models or alters 20s cooldowns)."""
+        prov = str(provider or "").strip().lower()
+        mid = str(model_id or "").strip()
+        key = (prov, mid)
+        if succeeded:
+            if key in self._session_model_penalties:
+                self._session_model_penalties[key] = max(0, self._session_model_penalties[key] - 2)
+            if prov in self._session_provider_penalties:
+                self._session_provider_penalties[prov] = max(0, self._session_provider_penalties[prov] - 1)
+            return
+
+        code = str(http_status or "").strip()
+        cat = str(error_category or "").strip()
+        if code == "402" or "payment" in cat or "credit" in cat:
+            self._session_model_penalties[key] = self._session_model_penalties.get(key, 0) + 10
+            self._session_provider_penalties[prov] = self._session_provider_penalties.get(prov, 0) + 6
+        elif code in ("404", "401", "403"):
+            self._session_model_penalties[key] = self._session_model_penalties.get(key, 0) + 8
+            self._session_provider_penalties[prov] = self._session_provider_penalties.get(prov, 0) + 2
+        elif code in ("400", "413", "422") or cat == "context_overflow":
+            self._session_model_penalties[key] = self._session_model_penalties.get(key, 0) + 6
+            self._session_provider_penalties[prov] = self._session_provider_penalties.get(prov, 0) + 1
+        elif code == "429" or cat == "rate_limit_429":
+            self._session_model_penalties[key] = self._session_model_penalties.get(key, 0) + 4
+            self._session_provider_penalties[prov] = self._session_provider_penalties.get(prov, 0) + 2
+        else:
+            self._session_model_penalties[key] = self._session_model_penalties.get(key, 0) + 2
+
+    def _apply_context_and_health_tiebreak(
+        self,
+        candidates: List[Dict[str, Any]],
+        estimated_input_tokens: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """
+        Stable sort preserving candidate order on ties while preferring:
+          1. Models with sufficient context headroom (`input_limit * 0.85 >= estimated_input_tokens`).
+          2. Lower session model + provider failure penalties (`402` > `404` > `400` > `429`).
+        Never drops or retires any candidate.
+        """
+        if len(candidates) <= 1:
+            return candidates
+
+        def _tie_key(m: Dict[str, Any]) -> tuple[int, int, int]:
+            prov = str(m.get("provider", "")).strip().lower()
+            mid = str(m.get("id", "")).strip()
+            in_lim = int(m.get("input_limit") or 0)
+            fits_context = (
+                0
+                if (estimated_input_tokens <= 0 or in_lim <= 0 or int(in_lim * 0.85) >= estimated_input_tokens)
+                else 1
+            )
+            m_pen = self._session_model_penalties.get((prov, mid), 0)
+            p_pen = self._session_provider_penalties.get(prov, 0)
+            return (fits_context, m_pen, p_pen)
+
+        return sorted(candidates, key=_tie_key)
+
     def _apply_task_scorer_ranking(
         self,
         candidates: List[Dict[str, Any]],
         tier: str,
+        estimated_input_tokens: int = 0,
     ) -> List[Dict[str, Any]]:
+        # Pre-order by context fit and session health so equal-score (0-floor) models break ties cleanly
+        pre_ordered = self._apply_context_and_health_tiebreak(
+            candidates,
+            estimated_input_tokens=estimated_input_tokens,
+        )
         scorer_tier = self._normalize_scorer_tier(tier)
-        if self.task_scorer is None or scorer_tier is None or len(candidates) <= 1:
-            return candidates
+        if self.task_scorer is None or scorer_tier is None or len(pre_ordered) <= 1:
+            return pre_ordered
         by_key: Dict[tuple[str, str], Dict[str, Any]] = {}
-        for m in candidates:
+        for m in pre_ordered:
             key = (str(m.get("provider", "")), str(m.get("id", "")))
             if key not in by_key:
                 by_key[key] = m
@@ -518,7 +592,9 @@ class CloudFirstRouter:
         else:
             _append_unique(_sort_models(all_cloud))
 
-        ordered = self._apply_task_scorer_ranking(ordered, tier)
+        hist_blob = "\n".join(m.get("content", "") for m in (history or []))
+        est_in = _estimate_text_tokens(f"{system_prompt or ''}\n{hist_blob}\n{prompt}")
+        ordered = self._apply_task_scorer_ranking(ordered, tier, estimated_input_tokens=est_in)
         return ordered, task_plan
 
     def get_ollama_candidates(self, vision_only: bool = False) -> List[Dict[str, Any]]:
@@ -652,8 +728,13 @@ class CloudFirstRouter:
         prev_attempted_model: Optional[str] = None
         q_start = query_start_time if query_start_time is not None else time.perf_counter()
         hist_text_shared = "\n".join(m.get("content", "") for m in (history or []))
+        total_active = len(active)
+        remaining = list(active)
+        idx = 0
 
-        for idx, model in enumerate(active, 1):
+        while remaining:
+            idx += 1
+            model = remaining.pop(0)
             prov = model["provider"]
             mid = model["id"]
             est_input_tokens = _estimate_text_tokens(f"{system_prompt or ''}\n{hist_text_shared}\n{prompt}")
@@ -843,6 +924,7 @@ class CloudFirstRouter:
                     c_tokens = _estimate_text_tokens(text)
                     tok_src = "estimated"
                 total_reroutes = prior_reroutes + len(errors)
+                self._record_session_health(prov, mid, succeeded=True)
                 self._append_model_api_feedback(
                     tier=tier_name,
                     stage=stage_label,
@@ -880,6 +962,13 @@ class CloudFirstRouter:
                 err_str = str(exc)
                 elapsed = round(time.perf_counter() - t0, 2)
                 http_code, err_cat = _classify_feedback_error(exc)
+                self._record_session_health(
+                    prov,
+                    mid,
+                    succeeded=False,
+                    http_status=http_code,
+                    error_category=err_cat,
+                )
                 self._append_model_api_feedback(
                     tier=tier_name,
                     stage=stage_label,
@@ -923,9 +1012,14 @@ class CloudFirstRouter:
                 })
                 prev_attempted_model = f"{prov}:{mid}"
                 errors.append(f"{prov}:{mid} -> {err_str}")
+                if remaining:
+                    remaining = self._apply_context_and_health_tiebreak(
+                        remaining,
+                        estimated_input_tokens=est_input_tokens,
+                    )
                 short_err = err_str.splitlines()[0][:65]
                 _write_status_line(
-                    f"[Fallback:{stage_label}] {prov}:{mid} ({short_err}) -> trying {idx + 1}/{len(active)}...",
+                    f"[Fallback:{stage_label}] {prov}:{mid} ({short_err}) -> trying {idx + 1}/{total_active}...",
                     is_tty,
                 )
 

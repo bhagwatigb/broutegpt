@@ -135,6 +135,70 @@ AGENT_TOOL_SPECS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "load_mcp_tool",
+        "description": "Load or search for an MCP tool schema before invoking it. Provide at least one of name or query.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "thought": {"type": "string"},
+                "name": {"type": "string", "description": "Exact server__tool name, when known."},
+                "query": {"type": "string", "description": "Search phrase when the exact tool name is not known."},
+            },
+        },
+    },
+    {
+        "name": "call_mcp_tool",
+        "description": "Invoke an MCP tool only after its schema has been loaded and inspected.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "thought": {"type": "string"},
+                "name": {"type": "string", "description": "Exact server__tool name."},
+                "arguments": {"type": "object", "description": "Arguments conforming to the loaded MCP tool schema."},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "outline_file",
+        "description": "Return a compact AST outline (imports, constants, function/class signatures, and line spans) of a Python file.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "thought": {"type": "string"},
+                "path": {"type": "string", "description": "Workspace-relative Python file path."},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "read_symbol",
+        "description": "Read the exact numbered source lines of a specific function, constant, class, or Class.method in a Python file.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "thought": {"type": "string"},
+                "path": {"type": "string", "description": "Workspace-relative Python file path."},
+                "symbol": {"type": "string", "description": "Top-level symbol name or Class.method."},
+            },
+            "required": ["path", "symbol"],
+        },
+    },
+    {
+        "name": "patch_symbol",
+        "description": "Atomically replace a specific function, constant, class, or Class.method in a Python file with AST syntax validation and rollback.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "thought": {"type": "string"},
+                "path": {"type": "string", "description": "Workspace-relative Python file path."},
+                "symbol": {"type": "string", "description": "Top-level symbol name or Class.method."},
+                "content": {"type": "string", "description": "Complete replacement Python source for that symbol."},
+            },
+            "required": ["path", "symbol", "content"],
+        },
+    },
+    {
         "name": "dp_complete",
         "description": "Mark the current Decision Point complete after verify_dp<k>.py exists and passes.",
         "parameters": {

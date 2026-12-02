@@ -10,28 +10,43 @@ from .router_adapter import CloudFirstRouter
 MEMORY_MAX_LINES = 200
 MEMORY_MAX_BYTES = 25 * 1024
 
+SPEED_HISTORY_MAX_TOKENS = 5500
+DEEP_HISTORY_MAX_TOKENS = 16000
+DEFAULT_HISTORY_MAX_TOKENS = 12000
+
+
+def _tier_history_cap(tier: str) -> int:
+    norm = str(tier or "").strip().lower()
+    if norm in ("speed", "fast_debug"):
+        return SPEED_HISTORY_MAX_TOKENS
+    if norm in ("deep", "max_context"):
+        return DEEP_HISTORY_MAX_TOKENS
+    return DEFAULT_HISTORY_MAX_TOKENS
+
 
 def compute_dynamic_token_budget(
     model_input_limit: Optional[int],
     fallback_budget: int = 16000,
     reserve_tokens: int = 4096,
+    tier: str = "smart",
 ) -> int:
     """
-    Compute a safe history token budget from a model's input_limit while leaving
-    headroom for system prompts, repo maps, turn prompts, and completion tokens.
+    Compute a safe history token budget from a model's input_limit while enforcing
+    strict per-tier ceilings so 1M-context models never inflate turn prompts.
     """
+    tier_cap = _tier_history_cap(tier)
     if model_input_limit is None:
-        return fallback_budget
+        return min(fallback_budget, tier_cap)
     try:
         limit = int(model_input_limit)
     except (TypeError, ValueError):
-        return fallback_budget
+        return min(fallback_budget, tier_cap)
     if limit <= 0:
-        return fallback_budget
+        return min(fallback_budget, tier_cap)
     if limit <= 8192:
-        return max(1024, min(int(limit * 0.65), limit - 1024))
+        return max(1024, min(int(limit * 0.65), limit - 1024, tier_cap))
     usable = int(limit * 0.70) - reserve_tokens
-    return max(2048, min(usable, 180000))
+    return max(2048, min(usable, tier_cap))
 
 
 def _clip_text(text: str, max_chars: int) -> str:
@@ -245,8 +260,9 @@ class RollingCondenser:
         tier: str = "smart",
     ) -> Dict[str, Any]:
         """
-        Builds a model-agnostic `history` list (alternating user/assistant messages)
-        from `stream` that fits strictly inside the resolved token budget.
+        Builds a strictly bounded, per-DP-isolated `history` list (alternating
+        user/assistant messages) from `stream` + `.broutegpt/MEMORY.md` so prior
+        DP logs never leak into the active DP turn budget.
         """
         resolved_limit = model_input_limit
         if resolved_limit is None and router is not None and hasattr(router, "get_active_input_limit"):
@@ -255,9 +271,10 @@ class RollingCondenser:
             except Exception:
                 resolved_limit = None
 
-        fallback = int(target_token_budget) if target_token_budget is not None else 16000
+        tier_cap = _tier_history_cap(tier)
+        fallback = min(int(target_token_budget) if target_token_budget is not None else tier_cap, tier_cap)
         effective_budget = (
-            compute_dynamic_token_budget(resolved_limit, fallback_budget=fallback)
+            compute_dynamic_token_budget(resolved_limit, fallback_budget=fallback, tier=tier)
             if resolved_limit is not None
             else fallback
         )
@@ -275,37 +292,45 @@ class RollingCondenser:
         pinned_ids: set[int] = set()
         head_events: List[AgentEvent] = []
 
-        goal_ev = next((e for e in events if e.kind == "goal"), None)
-        if goal_ev is not None:
-            pinned_ids.add(goal_ev.id)
-            head_events.append(goal_ev)
-
-        rules_event = stream.latest_by_kind("rules")
-        if rules_event is not None and rules_event.id not in pinned_ids:
-            pinned_ids.add(rules_event.id)
-            head_events.append(rules_event)
-
-        plan_ev = stream.latest_by_kind("plan")
-        if plan_ev is not None and plan_ev.id not in pinned_ids:
-            pinned_ids.add(plan_ev.id)
-            head_events.append(plan_ev)
-
         if active_dp_index is not None:
+            # Strict per-DP history boundary: anchor ONLY active dp_start + bounded MEMORY.md
             dp_start_ev = stream.latest_by_kind("dp_start", dp_index=active_dp_index)
-            if dp_start_ev is not None and dp_start_ev.id not in pinned_ids:
+            if dp_start_ev is not None:
                 pinned_ids.add(dp_start_ev.id)
                 head_events.append(dp_start_ev)
 
-        latest_verified = stream.latest_by_kind("dp_verified")
-        if latest_verified is not None and latest_verified.id not in pinned_ids:
-            pinned_ids.add(latest_verified.id)
-            head_events.append(latest_verified)
+            # Isolate non-pinned events strictly to the active DP
+            scoped_events = [
+                e for e in events
+                if int(getattr(e, "dp_index", 0) or 0) == int(active_dp_index)
+                and e.id not in pinned_ids
+                and e.kind not in ("plan", "rules", "goal")
+            ]
+        else:
+            goal_ev = next((e for e in events if e.kind == "goal"), None)
+            if goal_ev is not None:
+                pinned_ids.add(goal_ev.id)
+                head_events.append(goal_ev)
+            scoped_events = [
+                e for e in events
+                if e.id not in pinned_ids and e.kind not in ("plan", "rules")
+            ]
 
-        non_pinned = [e for e in events if e.id not in pinned_ids]
-        tail_slice = non_pinned[-self.keep_tail_events :] if self.keep_tail_events > 0 else []
-        middle_slice = non_pinned[: max(0, len(non_pinned) - len(tail_slice))]
+        is_speed = str(tier or "").strip().lower() in ("speed", "fast_debug")
+        max_tail = 8 if is_speed else min(self.keep_tail_events, 14)
+        tail_slice = scoped_events[-max_tail:] if max_tail > 0 else []
+        middle_slice = scoped_events[: max(0, len(scoped_events) - len(tail_slice))]
 
-        # Check raw size before condensing
+        mem_digest = ""
+        raw_mem = self.read_memory().strip()
+        if raw_mem:
+            mem_lines = [ln for ln in raw_mem.splitlines() if ln.strip()][-12:]
+            mem_digest = _clip_text("\n".join(mem_lines), 1200 if is_speed else 2400)
+
+        head_cap = 1800 if is_speed else 3200
+        recent_cap = 2600 if is_speed else 6000
+        base_item_cap = 1400 if is_speed else 2600
+
         def _assemble(
             head_list: List[AgentEvent],
             middle_summary: str,
@@ -313,19 +338,23 @@ class RollingCondenser:
             per_item_chars: int,
         ) -> List[Dict[str, str]]:
             raw_msgs: List[Dict[str, str]] = []
+            if mem_digest:
+                raw_msgs.append({
+                    "role": "user",
+                    "content": f"[VERIFIED MILESTONES (.broutegpt/MEMORY.md)]\n{mem_digest}",
+                })
             for h in head_list:
-                raw_msgs.append(self._format_event_turn(h, max_chars=max(per_item_chars, 20000)))
+                raw_msgs.append(self._format_event_turn(h, max_chars=min(head_cap, max(per_item_chars, 1200))))
             if middle_summary:
                 raw_msgs.append({
                     "role": "user",
-                    "content": f"[CONDENSED PRIOR HISTORY]\n{_clip_text(middle_summary, per_item_chars * 2)}",
+                    "content": f"[CONDENSED ACTIVE DP HISTORY]\n{_clip_text(middle_summary, per_item_chars * 2)}",
                 })
-            recent_cutoff = max(0, len(tail_list) - 4)
+            recent_cutoff = max(0, len(tail_list) - 3)
             for idx_t, t in enumerate(tail_list):
-                item_cap = max(per_item_chars, 28000) if idx_t >= recent_cutoff else per_item_chars
+                item_cap = min(recent_cap, max(per_item_chars, 1800)) if idx_t >= recent_cutoff else per_item_chars
                 raw_msgs.append(self._format_event_turn(t, max_chars=item_cap))
 
-            # Coalesce consecutive same-role messages so every provider API accepts the sequence cleanly
             coalesced: List[Dict[str, str]] = []
             for msg in raw_msgs:
                 if coalesced and coalesced[-1]["role"] == msg["role"]:
@@ -334,22 +363,20 @@ class RollingCondenser:
                     coalesced.append(dict(msg))
             return coalesced
 
-        raw_candidate = _assemble(head_events, "", middle_slice + tail_slice, per_item_chars=3500)
+        raw_candidate = _assemble(head_events, "", middle_slice + tail_slice, per_item_chars=base_item_cap)
         raw_tokens = sum(_estimate_text_tokens(m["content"]) for m in raw_candidate)
 
         condensed_summary = ""
         condensed_count = 0
         active_tail = list(tail_slice)
 
-        if len(middle_slice) >= self.condense_batch_min or raw_tokens > effective_budget:
-            if middle_slice:
-                condensed_summary = self._summarize_span(middle_slice, router=router)
-                condensed_count = len(middle_slice)
+        if middle_slice and (len(middle_slice) >= self.condense_batch_min or raw_tokens > effective_budget):
+            condensed_summary = self._deterministic_digest(middle_slice)
+            condensed_count = len(middle_slice)
         else:
             active_tail = middle_slice + tail_slice
 
-        # Progressive budget-fit loop so even tight-context fallback models never overflow
-        per_item_chars = 3500
+        per_item_chars = base_item_cap
         compiled = _assemble(head_events, condensed_summary, active_tail, per_item_chars=per_item_chars)
         est_tokens = sum(_estimate_text_tokens(m["content"]) for m in compiled)
 
@@ -357,7 +384,7 @@ class RollingCondenser:
             if len(active_tail) > 2:
                 dropped = active_tail.pop(0)
                 middle_slice.append(dropped)
-                condensed_summary = self._summarize_span(middle_slice, router=router)
+                condensed_summary = self._deterministic_digest(middle_slice)
                 condensed_count = len(middle_slice)
             else:
                 per_item_chars = max(250, int(per_item_chars * 0.65))
