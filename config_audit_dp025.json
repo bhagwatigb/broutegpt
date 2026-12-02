@@ -1,0 +1,127 @@
+{
+  "dp_id": "DP-025a",
+  "title": "Audit broutegpt_core/config.py & broutegpt.py Re-Exports",
+  "description": "Read-only audit of existing constants, functions, and re-export contracts in broutegpt_core/config.py and broutegpt.py without modifying Python source files.",
+  "audited_files": [
+    "broutegpt_core/config.py",
+    "broutegpt.py"
+  ],
+  "config_py": {
+    "path": "broutegpt_core/config.py",
+    "lines": 85,
+    "constants": [
+      {
+        "name": "DEFAULT_CACHE_FILE",
+        "value": ".free_models_cache.json",
+        "type": "str"
+      },
+      {
+        "name": "PROVIDER_RATE_INFO",
+        "type": "dict",
+        "keys": ["ollama", "gemini", "groq", "openrouter", "nvidia", "huggingface"]
+      }
+    ],
+    "functions": [
+      {
+        "name": "_redact_secrets",
+        "signature": "def _redact_secrets(text: object) -> str",
+        "line_start": 25,
+        "line_end": 31
+      },
+      {
+        "name": "_load_env_file",
+        "signature": "def _load_env_file(env_path: str = '.env') -> None",
+        "line_start": 34,
+        "line_end": 48
+      },
+      {
+        "name": "_is_valid_key",
+        "signature": "def _is_valid_key(val: Optional[str]) -> bool",
+        "line_start": 51,
+        "line_end": 52
+      },
+      {
+        "name": "get_or_prompt_api_key",
+        "signature": "def get_or_prompt_api_key(key_name: str, display_name: str, required: bool = False) -> Optional[str]",
+        "line_start": 55,
+        "line_end": 68
+      },
+      {
+        "name": "load_all_api_keys",
+        "signature": "def load_all_api_keys(env_path: str = '.env') -> Dict[str, str]",
+        "line_start": 71,
+        "line_end": 84
+      }
+    ]
+  },
+  "broutegpt_py": {
+    "path": "broutegpt.py",
+    "lines": 55,
+    "re_exports": {
+      "from broutegpt_core.cli": [
+        "_prompt_chatbot_sources",
+        "_read_piped_stdin",
+        "main",
+        "run_chatbot_cli",
+        "run_doctor"
+      ],
+      "from broutegpt_core.config": [
+        "DEFAULT_CACHE_FILE",
+        "PROVIDER_RATE_INFO",
+        "_is_valid_key",
+        "_load_env_file",
+        "_redact_secrets",
+        "get_or_prompt_api_key",
+        "load_all_api_keys"
+      ],
+      "from broutegpt_core.exporters": [
+        "CODE_LANG_EXT",
+        "SUPPORTED_OUTPUT_FORMATS",
+        "_build_format_system_instruction",
+        "_detect_output_format",
+        "_export_chatbot_output",
+        "_extract_fenced_blocks",
+        "_generate_free_image",
+        "_markdown_to_html",
+        "_render_markdown_to_docx",
+        "_render_markdown_to_pdf"
+      ],
+      "from broutegpt_core.router": [
+        "FreeLLMRouter",
+        "_deep_reasoning_score",
+        "_encode_image",
+        "_estimate_model_tps",
+        "_heuristic_output_estimate",
+        "_is_deep_reasoning_model",
+        "_model_fits_budget",
+        "_sort_models",
+        "_sort_models_by_speed"
+      ],
+      "from broutegpt_core.sources": [
+        "IMAGE_EXTENSIONS",
+        "MEDIA_EXTENSIONS",
+        "_estimate_text_tokens",
+        "_extract_file_source",
+        "_extract_zip_xml_text",
+        "_fetch_url_source",
+        "_load_sources_payload",
+        "_transcribe_media_file"
+      ]
+    }
+  },
+  "re_export_contracts": [
+    {
+      "contract": "python3 broutegpt.py ...",
+      "description": "Direct CLI invocation delegates to broutegpt_core.cli.main()."
+    },
+    {
+      "contract": "from broutegpt import FreeLLMRouter, ...",
+      "description": "Module-level re-exports preserve the public API surface of broutegpt_core submodules."
+    },
+    {
+      "contract": "config constants/functions re-exported",
+      "description": "DEFAULT_CACHE_FILE, PROVIDER_RATE_INFO, _is_valid_key, _load_env_file, _redact_secrets, get_or_prompt_api_key, load_all_api_keys are all re-exported from broutegpt_core.config."
+    }
+  ],
+  "notes": "No Python source files were modified during this audit. All symbols were documented by static inspection only."
+}
