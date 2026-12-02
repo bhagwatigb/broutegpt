@@ -5,6 +5,7 @@ from .config import (
     _is_valid_key,
     _load_env_file,
     _redact_secrets,
+    get_config_diagnostics,
     get_or_prompt_api_key,
     load_all_api_keys,
 )
@@ -19,6 +20,7 @@ from .exporters import (
     _markdown_to_html,
     _render_markdown_to_docx,
     _render_markdown_to_pdf,
+    _validate_out_dir_path,
 )
 from .router import (
     FreeLLMRouter,
@@ -40,6 +42,8 @@ from .sources import (
     _fetch_url_source,
     _load_sources_payload,
     _transcribe_media_file,
+    resolve_safe_path,
+    validate_source_url,
 )
 
 __all__ = [
@@ -50,10 +54,27 @@ __all__ = [
     "MEDIA_EXTENSIONS",
     "PROVIDER_RATE_INFO",
     "SUPPORTED_OUTPUT_FORMATS",
+    "_build_format_system_instruction",
+    "_detect_output_format",
+    "_export_chatbot_output",
+    "_extract_fenced_blocks",
+    "_extract_file_source",
+    "_extract_zip_xml_text",
+    "_fetch_url_source",
+    "_generate_free_image",
+    "_load_sources_payload",
+    "_markdown_to_html",
+    "_redact_secrets",
+    "_render_markdown_to_docx",
+    "_render_markdown_to_pdf",
+    "_transcribe_media_file",
+    "_validate_out_dir_path",
+    "get_config_diagnostics",
     "get_or_prompt_api_key",
     "load_all_api_keys",
     "main",
+    "resolve_safe_path",
     "run_chatbot_cli",
     "run_doctor",
+    "validate_source_url",
 ]
-

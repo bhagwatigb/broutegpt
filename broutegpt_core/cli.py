@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from .config import DEFAULT_CACHE_FILE, _is_valid_key, _load_env_file
+from .config import DEFAULT_CACHE_FILE, _is_valid_key, _load_env_file, get_config_diagnostics
 from .exporters import (
     SUPPORTED_OUTPUT_FORMATS,
     _build_format_system_instruction,
@@ -22,6 +22,49 @@ from .exporters import (
 )
 from .router import FreeLLMRouter
 from .sources import _load_sources_payload
+
+
+MENU_OPTION_DESCRIPTIONS: Dict[str, str] = {
+    "1": "Chat with a single provider",
+    "2": "Compare models by capability and cost",
+    "3": "Top-10 ranked-list fallback",
+    "4": "Output speed comparison and ranking",
+    "5": "Multi-provider consensus",
+    "6": "Top-10 token limit comparison",
+    "7": "Top-10 ranked-list fallback",
+    "8": "Output speed comparison and ranking",
+    "9": "Custom model input",
+    "10": "Smart task-sized optimizer",
+}
+
+
+def _validate_menu_option(option: str) -> bool:
+    """Return True if option is a valid menu choice '1'..'10', else False."""
+    return option in MENU_OPTION_DESCRIPTIONS
+
+
+def _dispatch_menu_option(option: str, router: FreeLLMRouter) -> None:
+    """Dispatch a validated menu option to the router.
+
+    Options 1-8 and 10 delegate to router.configure_non_interactive.
+    Option 9 prompts for a custom model; on failure it reroutes to
+    select_provider_interactive.
+    """
+    if not _validate_menu_option(option):
+        raise ValueError(f"Invalid menu option: {option!r}")
+
+    if option == "9":
+        try:
+            ok = router._prompt_custom_model()
+        except Exception:
+            router.select_provider_interactive()
+            return
+        if ok:
+            router.configure_non_interactive(option)
+        else:
+            router.select_provider_interactive()
+    else:
+        router.configure_non_interactive(option)
 
 
 def _prompt_chatbot_sources(router: FreeLLMRouter) -> List[str]:
@@ -290,6 +333,7 @@ def run_doctor(
 ) -> Dict[str, Any]:
     """Inspect Python, Git, OS sandbox, API keys, local Ollama, and cached model readiness."""
     _load_env_file(env_path)
+    diagnostics = get_config_diagnostics(env_path)
     sys_os = platform.system()
 
     git_bin = shutil.which("git")
@@ -311,12 +355,10 @@ def run_doctor(
         sandbox_backend = "none"
 
     provider_keys = {}
-    for env_var in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "HF_API_KEY"):
-        val = os.environ.get(env_var, "")
-        configured = _is_valid_key(val)
-        provider_keys[env_var] = {
-            "configured": configured,
-            "preview": f"{val[:4]}...{val[-2:]}" if (configured and len(val) >= 8) else ("set" if configured else "missing"),
+    for p in diagnostics["providers"]:
+        provider_keys[p["env_var"]] = {
+            "configured": p["configured"],
+            "preview": p["key_preview"],
         }
 
     ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
@@ -377,6 +419,14 @@ def run_doctor(
             "disabled_by_env": no_sandbox_env,
         },
         "providers": provider_keys,
+        "config_diagnostics": {
+            "local_models_enabled": diagnostics["local_models_enabled"],
+            "max_cooldown_seconds": diagnostics["max_cooldown_seconds"],
+            "ollama_base_url": diagnostics["ollama_base_url"],
+            "cache_file": diagnostics["cache_file"],
+            "cache_file_exists": diagnostics["cache_file_exists"],
+            "cache_file_size": diagnostics["cache_file_size"],
+        },
         "ollama": {
             "base_url": ollama_url,
             "reachable": ollama_reachable,
@@ -396,6 +446,9 @@ def run_doctor(
         print(f"  Git             : {report['git']['version']}")
         print(f"  Ollama Local    : {'REACHABLE' if ollama_reachable else 'unreachable'} ({ollama_url}, {ollama_model_count} model(s))")
         print(f"  Model Cache     : {cache_info['total_models']} cached model(s) at {cache_file} (role_config={cache_info['has_role_config']})")
+        print(f"  Local Models    : {'enabled' if diagnostics['local_models_enabled'] else 'disabled'}")
+        print(f"  Max Cooldown    : {diagnostics['max_cooldown_seconds']}s")
+        print(f"  Cache File      : {diagnostics['cache_file']} (exists={diagnostics['cache_file_exists']}, size={diagnostics['cache_file_size']} bytes)")
         print("  API Keys        :")
         for k_name, k_meta in provider_keys.items():
             print(f"    - {k_name:<20}: {'CONFIGURED (' + k_meta['preview'] + ')' if k_meta['configured'] else 'missing'}")
@@ -462,8 +515,21 @@ def main(argv: Optional[List[str]] = None) -> None:
         sys.exit(0)
 
     if args.doctor:
-        diag = run_doctor(output_format=cli_out_format)
+        config_diag = get_config_diagnostics()
+        if cli_out_format == "json":
+            diag = run_doctor(output_format="json_silent")
+            diag["config_diagnostics"] = config_diag
+            print(json.dumps(diag, indent=2, ensure_ascii=False))
+        else:
+            diag = run_doctor(output_format=cli_out_format)
+            print("\n=== broutegpt Configuration Diagnostics ===")
+            print(f"  Local Models Enabled: {config_diag['local_models_enabled']}")
+            print(f"  Cache File          : {config_diag['cache_file']} (exists={config_diag['cache_file_exists']}, size={config_diag['cache_file_size']})")
+            print("  Providers:")
+            for p in config_diag['providers']:
+                print(f"    - {p['name']:<12}: {'CONFIGURED' if p['configured'] else 'missing'} ({p['key_preview']})")
         sys.exit(0 if diag.get("healthy") else 1)
+
 
     piped_stdin = _read_piped_stdin()
 

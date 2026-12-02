@@ -101,12 +101,14 @@ class TerminalExecutor:
         default_timeout: int = 90,
         use_kernel_sandbox: bool = True,
         strict_sandbox: bool = False,
+        allow_unsandboxed: bool = False,
     ) -> None:
         self.workspace_root = Path(workspace_dir).expanduser().resolve()
         self.workspace_root.mkdir(parents=True, exist_ok=True)
         self.default_timeout = default_timeout
         self.use_kernel_sandbox = bool(use_kernel_sandbox)
         self.strict_sandbox = bool(strict_sandbox)
+        self.allow_unsandboxed = bool(allow_unsandboxed)
 
     def resolve_safe_path(self, target_path: str | Path) -> Path:
         raw = Path(target_path)
@@ -132,6 +134,11 @@ class TerminalExecutor:
     def is_sandbox_disabled(self) -> bool:
         return os.getenv("BROUTEGPT_NO_SANDBOX", "").strip().lower() in ("1", "true", "yes")
 
+    def _unsandboxed_allowed(self) -> bool:
+        return self.allow_unsandboxed or os.getenv("BROUTEGPT_NO_SANDBOX", "").strip().lower() in (
+            "1", "true", "yes"
+        )
+
     def is_macos_sandbox_available(self) -> bool:
         if self.is_sandbox_disabled():
             return False
@@ -141,24 +148,50 @@ class TerminalExecutor:
             and Path("/usr/bin/sandbox-exec").is_file()
         )
 
+    def is_windows_sandbox_available(self) -> bool:
+        """Windows has no kernel sandbox support in this executor.
+
+        Always returns False so that run() enforces a fail-closed default
+        on win32 unless allow_unsandboxed=True or BROUTEGPT_NO_SANDBOX=1.
+        """
+        if self.is_sandbox_disabled():
+            return False
+        return bool(sys.platform == "win32" and False)
+
     def get_bubblewrap_path(self) -> Optional[str]:
         if self.is_sandbox_disabled() or not self.use_kernel_sandbox:
             return None
         if not sys.platform.startswith("linux"):
             return None
-        return shutil.which("bwrap")
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            return None
+        # Ensure bwrap is executable
+        if not os.access(bwrap, os.X_OK):
+            return None
+        return bwrap
+
+    def _validate_seatbelt_path(self, p: str, field_name: str = "path") -> str:
+        if not isinstance(p, (str, Path)):
+            raise ValueError(f"Invalid {field_name}: expected string or Path, got {type(p)}")
+        s = str(p)
+        if '"' in s or "\n" in s or "\r" in s or "\x00" in s:
+            raise ValueError(
+                f"Security violation: {field_name} '{s}' contains forbidden characters (quotes, newlines, or null bytes)"
+            )
+        return s
 
     def _build_seatbelt_profile(self) -> str:
-        ws_path = str(self.workspace_root)
-        home_path = str(Path.home().resolve())
+        ws_path = self._validate_seatbelt_path(str(self.workspace_root), "workspace_root")
+        home_path = self._validate_seatbelt_path(str(Path.home().resolve()), "home_path")
         escaped_ws = self._sb_escape(ws_path)
         escaped_home = self._sb_escape(home_path)
-        git_hooks = self._sb_escape(str(self.workspace_root / ".git" / "hooks"))
-        git_config = self._sb_escape(str(self.workspace_root / ".git" / "config"))
-        state_dir = self._sb_escape(str(self.workspace_root / ".broutegpt"))
-        ssh_dir = self._sb_escape(str(Path(home_path) / ".ssh"))
-        aws_dir = self._sb_escape(str(Path(home_path) / ".aws"))
-        gnupg_dir = self._sb_escape(str(Path(home_path) / ".gnupg"))
+        git_hooks = self._sb_escape(self._validate_seatbelt_path(str(self.workspace_root / ".git" / "hooks"), "git_hooks"))
+        git_config = self._sb_escape(self._validate_seatbelt_path(str(self.workspace_root / ".git" / "config"), "git_config"))
+        state_dir = self._sb_escape(self._validate_seatbelt_path(str(self.workspace_root / ".broutegpt"), "state_dir"))
+        ssh_dir = self._sb_escape(self._validate_seatbelt_path(str(Path(home_path) / ".ssh"), "ssh_dir"))
+        aws_dir = self._sb_escape(self._validate_seatbelt_path(str(Path(home_path) / ".aws"), "aws_dir"))
+        gnupg_dir = self._sb_escape(self._validate_seatbelt_path(str(Path(home_path) / ".gnupg"), "gnupg_dir"))
 
         base_policy = "(allow default)"
         if self.strict_sandbox:
@@ -259,7 +292,16 @@ class TerminalExecutor:
         profile_file = None
         cmd_args = []
 
-        if self.is_macos_sandbox_available():
+        if sys.platform == "win32":
+            # Windows has no kernel sandbox support; fail closed by default.
+            if not self._unsandboxed_allowed():
+                raise RuntimeError(
+                    "Windows sandboxing is not supported and unsandboxed execution is not allowed. "
+                    "Set allow_unsandboxed=True or BROUTEGPT_NO_SANDBOX=1 to permit unsandboxed execution."
+                )
+            cmd_args = [shell_bin, "-lc", command]
+            sandboxed = False
+        elif self.is_macos_sandbox_available():
             try:
                 profile_content = self._build_seatbelt_profile()
                 tf = tempfile.NamedTemporaryFile(mode="w", suffix=".sb", prefix="broutegpt_sb_", delete=False, dir="/private/tmp")
@@ -269,17 +311,28 @@ class TerminalExecutor:
                 env["TMPDIR"] = "/private/tmp"
                 cmd_args = ["/usr/bin/sandbox-exec", "-f", profile_file, shell_bin, "-lc", command]
                 sandboxed = True
-            except Exception:
-                cmd_args = [shell_bin, "-lc", command]
-                sandboxed = False
+            except Exception as exc:
+                if self._unsandboxed_allowed():
+                    cmd_args = [shell_bin, "-lc", command]
+                    sandboxed = False
+                else:
+                    raise RuntimeError(
+                        f"Sandbox initialization failed and unsandboxed execution is not allowed: {exc}"
+                    ) from exc
         else:
             bwrap_bin = self.get_bubblewrap_path()
             if bwrap_bin:
                 cmd_args = self._build_bubblewrap_cmd(bwrap_bin, shell_bin, command)
                 sandboxed = True
             else:
-                cmd_args = [shell_bin, "-lc", command]
-                sandboxed = False
+                if self._unsandboxed_allowed():
+                    cmd_args = [shell_bin, "-lc", command]
+                    sandboxed = False
+                else:
+                    raise RuntimeError(
+                        "Bubblewrap binary not found and unsandboxed execution is not allowed. "
+                        "Set allow_unsandboxed=True or BROUTEGPT_NO_SANDBOX=1 to permit unsandboxed execution."
+                    )
 
         t0 = time.perf_counter()
         try:

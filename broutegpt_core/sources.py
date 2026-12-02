@@ -12,6 +12,30 @@ import requests
 
 from .config import _is_valid_key, _redact_secrets
 
+
+def resolve_safe_path(path_str: str, base_dir: Optional[Path] = None) -> Path:
+    """Resolve a file path safely, preventing traversal and symlink escapes.
+
+    Resolves the path, expands user home, and ensures the resolved path
+    stays within base_dir (if provided). Raises ValueError on unsafe paths.
+    """
+    p = Path(path_str)
+    if str(p) == "~" or str(p).startswith("~/"):
+        p = p.expanduser()
+    if base_dir is not None:
+        base_resolved = base_dir.resolve(strict=False)
+        if not p.is_absolute():
+            resolved = (base_resolved / p).resolve(strict=False)
+        else:
+            resolved = p.resolve(strict=False)
+        try:
+            resolved.relative_to(base_resolved)
+        except ValueError:
+            raise ValueError(f"Path escapes base directory: {path_str}")
+        return resolved
+    resolved = p.resolve(strict=False)
+    return resolved
+
 if TYPE_CHECKING:
     from .router import FreeLLMRouter
 
@@ -106,7 +130,7 @@ def _extract_file_source(
 ) -> tuple[str, List[str]]:
     ext = fpath.suffix.lower()
     if ext in IMAGE_EXTENSIONS:
-        resolved = str(fpath.resolve())
+        resolved = str(resolve_safe_path(str(fpath)))
         if transcribe_images and router is not None:
             transcript, used = router.transcribe_image(resolved)
             return f"[Image Transcription of {fpath.name} via {used}]\n{transcript}", [resolved]
@@ -188,7 +212,44 @@ def _extract_file_source(
     return fpath.read_text(encoding="utf-8", errors="replace"), []
 
 
+def validate_source_url(url: str) -> str:
+    """Validate URL source for SSRF protection.
+    
+    Allows only http:// and https:// schemes.
+    Blocks loopback, link-local, and RFC1918 private hosts.
+    Returns the validated URL.
+    """
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Scheme '{parsed.scheme}' not allowed; only http:// and https:// are permitted.")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("URL has no hostname.")
+    host_lower = host.lower()
+    # Block reserved hostnames
+    reserved_hostnames = ["localhost", "127.0.0.1", "0.0.0.0"]
+    if host_lower in reserved_hostnames:
+        raise ValueError(f"Loopback host blocked: {host}")
+    # Block link-local addresses (169.254.x.x)
+    if host_lower.startswith("169.254."):
+        raise ValueError(f"Link-local address blocked: {host}")
+    # Block RFC1918 private addresses
+    private_prefixes = ["10.", "192.168.", "172.16.", "172.17.", "172.18.", "172.19.", "172.20.", "172.21.", "172.22.", "172.23.", "172.24.", "172.25.", "172.26.", "172.27.", "172.28.", "172.29.", "172.30.", "172.31."]
+    for prefix in private_prefixes:
+        if host_lower.startswith(prefix):
+            raise ValueError(f"Private RFC1918 address blocked: {host}")
+    # Block 169.254.169.254 (AWS metadata endpoint)
+    if host_lower == "169.254.169.254":
+        raise ValueError(f"Reserved IP blocked: {host}")
+    return url
+
+
 def _fetch_url_source(url: str) -> str:
+    try:
+        validate_source_url(url)
+    except Exception as exc:
+        return f"[Failed to fetch URL {_redact_secrets(url)}: {_redact_secrets(exc)}]"
     try:
         resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
         resp.raise_for_status()

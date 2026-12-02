@@ -1,13 +1,11 @@
-import base64
-import datetime
-import html as html_lib
+import hashlib
 import os
-import re
 import shutil
-import subprocess
-import urllib.parse
+import tempfile
+import datetime
+import re
 from pathlib import Path
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Dict, Any, Tuple
 
 import requests
 
@@ -26,6 +24,57 @@ CODE_LANG_EXT = {
     "cpp": ".cpp", "c++": ".cpp", "c": ".c", "java": ".java", "rust": ".rs", "go": ".go",
     "r": ".R", "mermaid": ".mmd", "svg": ".svg", "xml": ".xml", "markdown": ".md", "md": ".md",
 }
+
+
+def _validate_out_dir_path(out_dir: Path, target_path: Path) -> Path:
+    """
+    Validates that target_path resolves strictly inside out_dir.
+    Raises ValueError on path traversal attempts or escaping out_dir.
+    """
+    resolved_dir = out_dir.resolve()
+    resolved_target = target_path.resolve()
+    try:
+        resolved_target.relative_to(resolved_dir)
+    except ValueError:
+        raise ValueError(f"Security error: Target path '{target_path}' escapes output directory '{out_dir}' (path traversal blocked).")
+    return resolved_target
+
+
+def _atomic_write_file(target_path: Path, content: bytes | str, out_dir: Path) -> Dict[str, Any]:
+    """
+    Writes content atomically to target_path (validated inside out_dir) via a temporary file in out_dir,
+    followed by os.replace(), and returns a structured export receipt dictionary.
+    """
+    safe_target = _validate_out_dir_path(out_dir, target_path)
+    safe_target.parent.mkdir(parents=True, exist_ok=True)
+
+    data_bytes = content.encode("utf-8") if isinstance(content, str) else content
+
+    # Write to a temp file in the same parent directory to ensure atomic os.replace on same filesystem
+    fd, tmp_path_str = tempfile.mkstemp(dir=str(safe_target.parent), prefix=".tmp_export_")
+    tmp_path = Path(tmp_path_str)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data_bytes)
+        os.replace(tmp_path, safe_target)
+    except Exception as exc:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise RuntimeError(f"Failed atomic write to {safe_target}: {_redact_secrets(exc)}") from exc
+
+    # Compute sha256 and bytes written
+    sha256_hash = hashlib.sha256(data_bytes).hexdigest()
+    bytes_written = len(data_bytes)
+    fmt = safe_target.suffix.lstrip(".") or "txt"
+
+    return {
+        "path": str(safe_target),
+        "format": fmt,
+        "bytes_written": bytes_written,
+        "sha256": sha256_hash,
+    }
 
 
 def _detect_output_format(prompt: str, requested_format: str = "auto") -> str:
@@ -274,7 +323,9 @@ def _generate_free_image(image_prompt: str, out_path: Path, router: "FreeLLMRout
 
 
 def _extract_fenced_blocks(text: str) -> List[tuple[str, str]]:
-    return [(lang.strip().lower(), body.strip()) for lang, body in re.findall(r"```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```", text)]
+    pattern = r"```([a-zA-Z0-9_\-]+)?\n([\s\S]*?)\n```"
+    matches = re.findall(pattern, text)
+    return [(lang.strip().lower() if lang else "", body) for lang, body in matches]
 
 
 def _export_chatbot_output(
@@ -283,7 +334,12 @@ def _export_chatbot_output(
     out_dir: Path,
     router: "FreeLLMRouter",
 ) -> List[tuple[Path, str]]:
-    out_dir.mkdir(parents=True, exist_ok=True)
+    """
+    Exports chatbot outputs using atomic writes inside out_dir (with path traversal defense),
+    returning saved file paths and engine/format descriptors.
+    """
+    resolved_out_dir = out_dir.resolve()
+    resolved_out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     saved: List[tuple[Path, str]] = []
 
@@ -291,19 +347,37 @@ def _export_chatbot_output(
         return saved
 
     if fmt == "md":
-        p = out_dir / f"output_{stamp}.md"
-        p.write_text(response_text, encoding="utf-8")
+        p = resolved_out_dir / f"output_{stamp}.md"
+        _atomic_write_file(p, response_text, resolved_out_dir)
         saved.append((p, "markdown"))
         return saved
 
     if fmt == "pdf":
-        pdf_path, engine = _render_markdown_to_pdf(response_text, out_dir / f"output_{stamp}.pdf")
-        saved.append((pdf_path, engine))
+        pdf_target = resolved_out_dir / f"output_{stamp}.pdf"
+        # Render markdown to PDF logic might write temporarily; we ensure final path is atomic
+        html_doc = _markdown_to_html(response_text, title=pdf_target.stem)
+        pdf_path, engine = _render_markdown_to_pdf(response_text, pdf_target)
+        if pdf_path.exists() and pdf_path.resolve() != pdf_target.resolve():
+            # If fallback html was used
+            content_bytes = pdf_path.read_bytes()
+            _atomic_write_file(pdf_target, content_bytes, resolved_out_dir)
+            pdf_path.unlink(missing_ok=True)
+            saved.append((pdf_target, engine))
+        else:
+            content_bytes = pdf_target.read_bytes()
+            _atomic_write_file(pdf_target, content_bytes, resolved_out_dir)
+            saved.append((pdf_target, engine))
         return saved
 
     if fmt == "docx":
-        docx_path, engine = _render_markdown_to_docx(response_text, out_dir / f"output_{stamp}.docx")
-        saved.append((docx_path, engine))
+        docx_target = resolved_out_dir / f"output_{stamp}.docx"
+        docx_path, engine = _render_markdown_to_docx(response_text, docx_target)
+        if docx_path.exists():
+            content_bytes = docx_path.read_bytes()
+            _atomic_write_file(docx_target, content_bytes, resolved_out_dir)
+            if docx_path.resolve() != docx_target.resolve():
+                docx_path.unlink(missing_ok=True)
+            saved.append((docx_target, engine))
         return saved
 
     if fmt == "html":
@@ -311,52 +385,58 @@ def _export_chatbot_output(
         html_body = next((b for lang, b in blocks if lang in ("html", "htm")), None)
         if not html_body:
             html_body = _markdown_to_html(response_text, title=f"Output {stamp}")
-        p = out_dir / f"output_{stamp}.html"
-        p.write_text(html_body, encoding="utf-8")
+        p = resolved_out_dir / f"output_{stamp}.html"
+        _atomic_write_file(p, html_body, resolved_out_dir)
         saved.append((p, "html"))
         return saved
 
     if fmt in ("json", "csv"):
         blocks = _extract_fenced_blocks(response_text)
         payload = next((b for lang, b in blocks if lang == fmt), response_text.strip())
-        p = out_dir / f"output_{stamp}.{fmt}"
-        p.write_text(payload, encoding="utf-8")
+        p = resolved_out_dir / f"output_{stamp}.{fmt}"
+        _atomic_write_file(p, payload, resolved_out_dir)
         saved.append((p, fmt))
         return saved
 
     if fmt == "code":
         blocks = _extract_fenced_blocks(response_text)
         if not blocks:
-            p = out_dir / f"output_{stamp}.txt"
-            p.write_text(response_text, encoding="utf-8")
+            p = resolved_out_dir / f"output_{stamp}.txt"
+            _atomic_write_file(p, response_text, resolved_out_dir)
             saved.append((p, "text"))
             return saved
         for idx, (lang, code_body) in enumerate(blocks, 1):
             ext = CODE_LANG_EXT.get(lang, ".txt")
             fname_match = re.search(r"^(?:#|//|<!--)\s*filename:\s*([^\s>]+)", code_body, re.IGNORECASE)
             fname = Path(fname_match.group(1)).name if fname_match else f"code_{stamp}_{idx}{ext}"
-            p = out_dir / fname
-            p.write_text(code_body + "\n", encoding="utf-8")
+            p = resolved_out_dir / fname
+            _atomic_write_file(p, code_body + "\n", resolved_out_dir)
             saved.append((p, f"code:{lang or 'plain'}"))
         return saved
 
     if fmt == "videotext":
-        md_path = out_dir / f"videotext_{stamp}.md"
-        md_path.write_text(response_text, encoding="utf-8")
+        md_path = resolved_out_dir / f"videotext_{stamp}.md"
+        _atomic_write_file(md_path, response_text, resolved_out_dir)
         saved.append((md_path, "videotext-script"))
         blocks = _extract_fenced_blocks(response_text)
         srt_body = next((b for lang, b in blocks if lang == "srt"), None)
         if srt_body:
-            srt_path = out_dir / f"videotext_{stamp}.srt"
-            srt_path.write_text(srt_body + "\n", encoding="utf-8")
+            srt_path = resolved_out_dir / f"videotext_{stamp}.srt"
+            _atomic_write_file(srt_path, srt_body + "\n", resolved_out_dir)
             saved.append((srt_path, "srt-subtitles"))
         return saved
 
     if fmt == "image":
         img_prompt = response_text.strip().strip('"')
-        img_path, engine = _generate_free_image(img_prompt, out_dir / f"image_{stamp}.png", router)
-        saved.append((img_path, engine))
+        img_target = resolved_out_dir / f"image_{stamp}.png"
+        img_path, engine = _generate_free_image(img_prompt, img_target, router)
+        if img_path.exists():
+            content_bytes = img_path.read_bytes()
+            final_img_path = resolved_out_dir / img_path.name
+            _atomic_write_file(final_img_path, content_bytes, resolved_out_dir)
+            if img_path.resolve() != final_img_path.resolve():
+                img_path.unlink(missing_ok=True)
+            saved.append((final_img_path, engine))
         return saved
 
     return saved
-

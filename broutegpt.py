@@ -5,13 +5,20 @@ Preserves `python3 broutegpt.py ...` and `from broutegpt import FreeLLMRouter, .
 
 import requests
 
-from broutegpt_core.cli import _prompt_chatbot_sources, _read_piped_stdin, main, run_chatbot_cli, run_doctor
+from broutegpt_core.cli import (
+    _prompt_chatbot_sources,
+    _read_piped_stdin,
+    main,
+    run_chatbot_cli,
+    run_doctor,
+)
 from broutegpt_core.config import (
     DEFAULT_CACHE_FILE,
     PROVIDER_RATE_INFO,
     _is_valid_key,
     _load_env_file,
     _redact_secrets,
+    get_config_diagnostics,
     get_or_prompt_api_key,
     load_all_api_keys,
 )
@@ -26,6 +33,7 @@ from broutegpt_core.exporters import (
     _markdown_to_html,
     _render_markdown_to_docx,
     _render_markdown_to_pdf,
+    _validate_out_dir_path,
 )
 from broutegpt_core.router import (
     FreeLLMRouter,
@@ -47,9 +55,10 @@ from broutegpt_core.sources import (
     _fetch_url_source,
     _load_sources_payload,
     _transcribe_media_file,
+    resolve_safe_path,
+    validate_source_url,
 )
 
 
 if __name__ == "__main__":
     main()
-
