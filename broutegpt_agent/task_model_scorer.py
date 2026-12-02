@@ -28,7 +28,7 @@ def _extract_provider_model(item: CandidateItem) -> Tuple[str, str]:
 
 
 class TaskModelScorer:
-    """Task-isolated, tier-separated empirical +1/-1 model ranking store."""
+    """Task-isolated, tier-separated empirical +1 model ranking store."""
 
     def __init__(
         self,
@@ -157,32 +157,13 @@ class TaskModelScorer:
         provider: str,
         model_id: str,
     ) -> int:
-        """Award +1 strictly in the specified tier ('speed' or 'deep') for this task (capped at +10)."""
+        """Award +1 strictly in the specified tier ('speed' or 'deep') for this task."""
         t = self._validate_tier(tier)
         key = _model_key(provider, model_id)
         if key not in self.state["models_snapshot"][t]:
             self.state["models_snapshot"][t].append(key)
         current = int(self.state["scores"][t].get(key, 0))
-        updated = min(10, max(1, current + 1))
-        self.state["scores"][t][key] = updated
-        self._atomic_save(self.state)
-        return updated
-
-    def record_step_failure(
-        self,
-        tier: str,
-        provider: str,
-        model_id: str,
-        penalty: int = 1,
-    ) -> int:
-        """Demote a previously rewarded model in the specified tier without dropping below 0."""
-        t = self._validate_tier(tier)
-        key = _model_key(provider, model_id)
-        if key not in self.state["models_snapshot"][t]:
-            self.state["models_snapshot"][t].append(key)
-        current = int(self.state["scores"][t].get(key, 0))
-        step_pen = max(1, int(penalty))
-        updated = max(0, current - step_pen)
+        updated = current + 1
         self.state["scores"][t][key] = updated
         self._atomic_save(self.state)
         return updated

@@ -218,7 +218,6 @@ class CloudFirstRouter:
         )
         self._feedback_lock = threading.Lock()
         self._feedback_context: Dict[str, Any] = {"dp_id": 0, "step": 0, "run_mode": "direct"}
-        self._session_penalties: Dict[tuple[str, str, str], int] = {}
         self.last_winning_tier: Optional[str] = None
         self.last_winning_model: Optional[str] = None
         self.call_log: List[Dict[str, Any]] = []
@@ -333,12 +332,6 @@ class CloudFirstRouter:
         for key, model_dict in by_key.items():
             if key not in seen_ranked:
                 reordered.append(model_dict)
-        reordered.sort(
-            key=lambda m: (
-                -int(self.task_scorer.get_score(scorer_tier, str(m.get("provider", "")), str(m.get("id", "")))),
-                int(self._session_penalties.get((scorer_tier, str(m.get("provider", "")), str(m.get("id", ""))), 0)),
-            )
-        )
         return reordered
 
     def record_step_progress(self, tier: str, model_spec: str) -> Optional[int]:
@@ -351,53 +344,7 @@ class CloudFirstRouter:
         model_id = model_id.strip()
         if not provider or not model_id:
             return None
-        self._session_penalties.pop((scorer_tier, provider, model_id), None)
         return int(self.task_scorer.record_step_progress(scorer_tier, provider, model_id))
-
-    def record_step_failure(
-        self,
-        tier: str,
-        model_spec: str,
-        error_category: str = "",
-        http_status: str = "",
-    ) -> Optional[int]:
-        """Demote a failing `(provider, model_id)` in `tier` so expired cooldowns do not re-trigger loops."""
-        scorer_tier = self._normalize_scorer_tier(tier)
-        if scorer_tier is None or ":" not in str(model_spec or ""):
-            return None
-        provider, model_id = str(model_spec).split(":", 1)
-        provider = provider.strip()
-        model_id = model_id.strip()
-        if not provider or not model_id:
-            return None
-        hard_mismatch = (
-            http_status in ("400", "401", "402", "403", "404", "413", "422")
-            or error_category in ("context_overflow", "not_found_404", "forbidden_403", "unauthorized_401", "bad_request_400", "bad_request_422")
-        )
-        penalty = 2 if hard_mismatch else 1
-        pen_key = (scorer_tier, provider, model_id)
-        self._session_penalties[pen_key] = min(20, self._session_penalties.get(pen_key, 0) + penalty)
-        if self.task_scorer is not None and hasattr(self.task_scorer, "record_step_failure"):
-            return int(self.task_scorer.record_step_failure(scorer_tier, provider, model_id, penalty=penalty))
-        return None
-
-    @staticmethod
-    def _partition_by_context_fit(
-        candidates: List[Dict[str, Any]],
-        estimated_input_tokens: int,
-    ) -> List[Dict[str, Any]]:
-        """Place models whose input_limit comfortably fits estimated_input_tokens ahead of smaller-context models."""
-        if estimated_input_tokens <= 0 or len(candidates) <= 1:
-            return candidates
-        fitting: List[Dict[str, Any]] = []
-        too_small: List[Dict[str, Any]] = []
-        for m in candidates:
-            in_lim = int(m.get("input_limit") or 0)
-            if in_lim <= 0 or int(in_lim * 0.85) >= estimated_input_tokens:
-                fitting.append(m)
-            else:
-                too_small.append(m)
-        return fitting + too_small
 
     @property
     def local_models_enabled(self) -> bool:
@@ -572,9 +519,6 @@ class CloudFirstRouter:
             _append_unique(_sort_models(all_cloud))
 
         ordered = self._apply_task_scorer_ranking(ordered, tier)
-        hist_blob = "\n".join(m.get("content", "") for m in (history or []))
-        est_req_tokens = _estimate_text_tokens(f"{system_prompt or ''}\n{hist_blob}\n{prompt}") + 4500
-        ordered = self._partition_by_context_fit(ordered, est_req_tokens)
         return ordered, task_plan
 
     def get_ollama_candidates(self, vision_only: bool = False) -> List[Dict[str, Any]]:
@@ -678,6 +622,8 @@ class CloudFirstRouter:
         query_start_time: Optional[float] = None,
         prior_reroutes: int = 0,
     ) -> tuple[Optional[str], Optional[str], List[str]]:
+
+
         now = time.time()
         active = [
             m for m in candidates
@@ -824,6 +770,9 @@ class CloudFirstRouter:
                     text = _invoke_model(cand_tools, "native_tools" if cand_tools is not None else "plain")
                 except Exception as tool_exc:
                     tool_http_status = getattr(tool_exc, "status_code", None)
+                    # For structured HTTP failures, preserve the old retry policy based on
+                    # 400/422 only. Do not trigger a tool retry just because a 5xx response
+                    # body happens to contain words such as "tool" or "unsupported".
                     should_retry_without_tools = (
                         tool_http_status in (400, 422)
                         if tool_http_status is not None
@@ -921,6 +870,7 @@ class CloudFirstRouter:
                     "token_source": tok_src,
                 })
 
+                # Erase all transient routing/fallback status text and print only the winning model
                 _clear_status_line(is_tty)
                 reroute_badge = f" (rerouted after {len(errors)} fallback{'s' if len(errors) != 1 else ''})" if errors else ""
                 print(f"[Model:{stage_label}] {prov}:{mid} ({elapsed}s){reroute_badge}")
@@ -930,12 +880,6 @@ class CloudFirstRouter:
                 err_str = str(exc)
                 elapsed = round(time.perf_counter() - t0, 2)
                 http_code, err_cat = _classify_feedback_error(exc)
-                self.record_step_failure(
-                    tier=tier_name,
-                    model_spec=f"{prov}:{mid}",
-                    error_category=err_cat,
-                    http_status=http_code,
-                )
                 self._append_model_api_feedback(
                     tier=tier_name,
                     stage=stage_label,
@@ -1000,17 +944,16 @@ class CloudFirstRouter:
         image_paths: Optional[List[str]] = None,
         use_native_tools: bool = False,
     ) -> tuple[str, str]:
-        """
-        Zero-question autonomous query:
-          1. Exhausts all active cloud models for the selected tier.
-          2. Only if EVERY cloud candidate fails or is in cooldown, falls back to local Ollama.
-        """
         tool_defs: Optional[List[Dict[str, Any]]] = None
         if use_native_tools:
             from .tool_schemas import AGENT_TOOL_SPECS
 
             tool_defs = AGENT_TOOL_SPECS
-
+        """
+        Zero-question autonomous query:
+          1. Exhausts all active cloud models for the selected tier.
+          2. Only if EVERY cloud candidate fails or is in cooldown, falls back to local Ollama.
+        """
         self.last_winning_tier = None
         self.last_winning_model = None
         query_t0 = time.perf_counter()
@@ -1122,4 +1065,3 @@ class CloudFirstRouter:
             "Both reconfigured cloud pool and local Ollama models failed:\n"
             + "\n".join((combined_cloud_errors[-5:] + ollama_errors[-5:]))
         )
-
