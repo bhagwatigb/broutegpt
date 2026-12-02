@@ -15,3 +15,5 @@ venv/
 .venv/
 workspace
 .free_models_cache.json
+ideas.txt
+

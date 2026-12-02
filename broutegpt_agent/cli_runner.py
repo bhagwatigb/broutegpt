@@ -114,9 +114,12 @@ def run_agent_cli(
     if router_override is not None:
         cfr = router_override
     else:
+        repo_root = Path(__file__).resolve().parent.parent
+        resolved_env = env_path if Path(env_path).exists() else str(repo_root / ".env")
+        resolved_cache = cache_path if Path(cache_path).exists() else str(repo_root / DEFAULT_CACHE_FILE)
         base_router = FreeLLMRouter(
-            env_path=env_path,
-            cache_path=cache_path,
+            env_path=resolved_env,
+            cache_path=resolved_cache,
             force_refresh=force_refresh,
         )
         if preset_option:

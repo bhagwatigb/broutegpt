@@ -191,7 +191,7 @@ def _generate_free_image(image_prompt: str, out_path: Path, router: "FreeLLMRout
         if prov == "huggingface" and _is_valid_key(os.getenv("HF_API_KEY")):
             try:
                 resp = requests.post(
-                    f"[https://router.huggingface.co/hf-inference/models/](https://router.huggingface.co/hf-inference/models/){mid}",
+                    f"https://router.huggingface.co/hf-inference/models/{mid}",
                     headers={"Authorization": f"Bearer {os.getenv('HF_API_KEY')}"},
                     json={"inputs": image_prompt},
                     timeout=120,
@@ -205,7 +205,7 @@ def _generate_free_image(image_prompt: str, out_path: Path, router: "FreeLLMRout
         elif prov == "openrouter" and _is_valid_key(os.getenv("OPENROUTER_API_KEY")):
             try:
                 resp = requests.post(
-                    "[https://openrouter.ai/api/v1/chat/completions](https://openrouter.ai/api/v1/chat/completions)",
+                    "https://openrouter.ai/api/v1/chat/completions",
                     headers={
                         "Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY')}",
                         "Content-Type": "application/json",
@@ -231,7 +231,7 @@ def _generate_free_image(image_prompt: str, out_path: Path, router: "FreeLLMRout
         elif prov == "gemini" and _is_valid_key(os.getenv("GEMINI_API_KEY")):
             try:
                 resp = requests.post(
-                    f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){mid}:generateContent?key={os.getenv('GEMINI_API_KEY')}",
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{mid}:generateContent?key={os.getenv('GEMINI_API_KEY')}",
                     json={"contents": [{"role": "user", "parts": [{"text": image_prompt}]}]},
                     timeout=120,
                 )
@@ -249,8 +249,8 @@ def _generate_free_image(image_prompt: str, out_path: Path, router: "FreeLLMRout
     pol_key = os.getenv("POLLINATIONS_API_KEY")
     endpoints = []
     if _is_valid_key(pol_key):
-        endpoints.append((f"[https://gen.pollinations.ai/image/](https://gen.pollinations.ai/image/){encoded}", {"Authorization": f"Bearer {pol_key}"}, "pollinations:api"))
-    endpoints.append((f"[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/){encoded}?nologo=true", {}, "pollinations:legacy"))
+        endpoints.append((f"https://gen.pollinations.ai/image/{encoded}", {"Authorization": f"Bearer {pol_key}"}, "pollinations:api"))
+    endpoints.append((f"https://image.pollinations.ai/prompt/{encoded}?nologo=true", {}, "pollinations:legacy"))
 
     for url, headers, label in endpoints:
         try:

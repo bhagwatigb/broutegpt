@@ -1,13 +1,17 @@
-.git
-.gitignore
+.git/
 .env
-.broutegpt
-broutegpt_project
-chatbot_outputs
-free_models_cache.json
-__pycache__
-*.pyc
+.free_models_cache.json
+.broutegpt/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
 .DS_Store
-venv
-.venv
+chatbot_outputs/
+broutegpt_project/
+workspace/
+verify_u*.py
+ideas.txt
 

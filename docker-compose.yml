@@ -1,18 +1,21 @@
+   
 services:
   broutegpt:
-    build: .
-    image: broutegpt:latest
-    container_name: broutegpt-agent
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: broutegpt:0.2.0
+    container_name: broutegpt
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - BROUTEGPT_NO_SANDBOX=1
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./workspace:/workspace
       - ./chatbot_outputs:/app/chatbot_outputs
-      - ./free_models_cache.json:/app/free_models_cache.json
+      - ./.free_models_cache.json:/app/.free_models_cache.json
     working_dir: /app
-EOF
-

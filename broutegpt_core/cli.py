@@ -48,6 +48,7 @@ def run_chatbot_cli(
     print_only: bool = False,
     bare: bool = False,
     cli_output_format: str = "text",
+    local_models: bool = False,
 ) -> Optional[Dict[str, Any]]:
     t_start = time.perf_counter()
     json_mode = str(cli_output_format).strip().lower() == "json"
@@ -59,7 +60,12 @@ def run_chatbot_cli(
             print("\n============================================================")
             print("  FREE LLM ROUTER — UNIVERSAL MULTIMODAL CHATBOT MODE")
             print("============================================================")
-        router = FreeLLMRouter(env_path=env_path, cache_path=cache_path, force_refresh=force_refresh)
+        router = FreeLLMRouter(
+            env_path=env_path,
+            cache_path=cache_path,
+            force_refresh=force_refresh,
+            local_models_enabled=local_models,
+        )
         out_dir = Path(output_dir)
 
         if preset_sources is not None:
@@ -89,10 +95,11 @@ def run_chatbot_cli(
     sources_sent_in_history = False
 
     if not one_shot_prompt and not is_headless:
+        local_banner = "ENABLED" if router.local_models_enabled else "DISABLED (default)"
         print("\n=== Step 3: Chat & Generate Any Output ===")
         print("  Output formats: auto | chat | md | pdf | code | image | videotext | html | docx | json | csv")
-        print("  Commands: /sources (add/clear) | /pipeline (switch 1-10) | /out <fmt> | /save <fmt> | /clear | /exit")
-        print(f"  Active output mode: {active_format.upper()} | Export folder: {out_dir.resolve()}")
+        print("  Commands: /sources (add/clear) | /pipeline (switch 1-10) | /local (toggle local) | /out <fmt> | /save <fmt> | /clear | /exit")
+        print(f"  Active output mode: {active_format.upper()} | Local models: {local_banner} | Export folder: {out_dir.resolve()}")
 
     while True:
         if one_shot_prompt is not None:
@@ -130,6 +137,11 @@ def run_chatbot_cli(
             history.clear()
             sources_sent_in_history = False
             print("[Chatbot] Conversation history cleared.")
+            continue
+
+        if user_prompt.lower() in ("/local", "/local-models"):
+            now_enabled = router.set_local_models_enabled(not router.local_models_enabled)
+            print(f"[Chatbot] Local models {'enabled' if now_enabled else 'disabled'}.")
             continue
 
         if user_prompt.lower() == "/pipeline":
@@ -419,6 +431,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--doctor", action="store_true", help="Run environment, API key, Git, sandbox, and model cache diagnostics")
     parser.add_argument("--mcp", action="store_true", help="Run broutegpt as a stdio JSON-RPC 2.0 MCP server")
     parser.add_argument("--refresh", action="store_true", help="Force refresh cached free models")
+    parser.add_argument("--local-models", dest="local_models", action="store_true", default=False, help="Enable local Ollama models (disabled by default)")
 
     # Autonomous Zero-Question DP Builder & Forensics Flags
     parser.add_argument("--build", nargs="?", const="", default=None, help="Run autonomous zero-question DP project builder for this specification")
@@ -439,6 +452,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv)
 
     cli_out_format = "json" if args.json_output else args.output_format
+    if args.local_models:
+        os.environ["BROUTEGPT_LOCAL_MODELS"] = "1"
 
     if args.mcp:
         from broutegpt_agent.mcp_bridge import run_mcp_server
@@ -466,7 +481,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
         log_ctx = contextlib.redirect_stdout(sys.stderr) if cli_out_format == "json" else contextlib.nullcontext()
         with log_ctx:
-            base_router = FreeLLMRouter(force_refresh=args.refresh)
+            base_router = FreeLLMRouter(force_refresh=args.refresh, local_models_enabled=args.local_models)
             if args.option:
                 base_router.configure_non_interactive(args.option)
             elif args.bare or args.print_mode or cli_out_format == "json" or not sys.stdin.isatty():
@@ -507,7 +522,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
             log_ctx = contextlib.redirect_stdout(sys.stderr) if cli_out_format == "json" else contextlib.nullcontext()
             with log_ctx:
-                base_router = FreeLLMRouter(force_refresh=args.refresh)
+                base_router = FreeLLMRouter(force_refresh=args.refresh, local_models_enabled=args.local_models)
                 base_router.configure_non_interactive(args.option or "10")
                 c_router = CloudFirstRouter(router=base_router)
                 orch = DPOrchestrator(
@@ -571,5 +586,6 @@ def main(argv: Optional[List[str]] = None) -> None:
             print_only=args.print_mode,
             bare=args.bare,
             cli_output_format=cli_out_format,
+            local_models=args.local_models,
         )
 

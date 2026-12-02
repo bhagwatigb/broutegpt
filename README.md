@@ -435,6 +435,12 @@ Expose `broutegpt` tools (`broutegpt_doctor`, `broutegpt_repo_map`, `broutegpt_p
 
 ## Verification & Regression Suite
 
+The provider-routing regression tests run entirely offline (HTTP calls are mocked):
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
 The repository includes an end-to-end verification suite (`verify_u2_*.py` through `verify_u15_*.py`) testing every subsystem offline with deterministic mocks as well as live smoke validation:
 
 ```bash

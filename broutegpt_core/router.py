@@ -20,6 +20,9 @@ from .config import (
 from .sources import _estimate_text_tokens, _load_sources_payload
 
 
+MAX_COOLDOWN_SECONDS = 20.0
+
+
 def _estimate_model_tps(provider: str, model_id: str) -> float:
     mid = model_id.lower()
     if provider == "groq":
@@ -132,6 +135,121 @@ def _encode_image(image_path: str) -> tuple[str, str]:
     return base64.b64encode(raw_bytes).decode("utf-8"), mime_type or "image/png"
 
 
+def _provider_error_body(response: requests.Response, limit: int = 3000) -> str:
+    """Return a bounded, best-effort redacted provider error body for diagnostics."""
+    try:
+        body = response.text or ""
+    except Exception:
+        body = "<response body unavailable>"
+    body = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*", r"\1[REDACTED]", body)
+    body = re.sub(
+        r"(?i)(\b(?:api[_-]?key|access[_-]?token|authorization|secret)\b\s*[:=]\s*[\"']?)[^\s,\"'}]+",
+        r"\1[REDACTED]",
+        body,
+    )
+    if len(body) > limit:
+        body = body[:limit] + f"... [truncated; original {len(body)} chars]"
+    return body
+
+
+class ProviderAPIError(requests.HTTPError):
+    """HTTP error enriched with provider/model/status/body metadata (without request secrets)."""
+
+    def __init__(self, provider: str, model_id: str, url: str, response: requests.Response) -> None:
+        self.provider = provider
+        self.model_id = model_id
+        self.status_code = int(response.status_code)
+        self.endpoint = _redact_secrets(url)
+        self.response_body = _provider_error_body(response)
+        self.request_id = next(
+            (response.headers.get(k) for k in (
+                "x-request-id", "request-id", "x-amzn-requestid", "x-nvidia-request-id", "cf-ray"
+            ) if response.headers.get(k)),
+            None,
+        )
+        reason = getattr(response, "reason", "HTTP error") or "HTTP error"
+        message = (
+            f"{provider}:{model_id} HTTP {self.status_code} {reason}; "
+            f"endpoint={self.endpoint}; request_id={self.request_id or 'unavailable'}; "
+            f"response_body={self.response_body or '<empty>'}"
+        )
+        super().__init__(message, response=response)
+
+
+def _raise_for_provider_response(
+    response: requests.Response, provider: str, model_id: str, url: str
+) -> None:
+    if not response.ok:
+        raise ProviderAPIError(provider, model_id, url, response)
+
+
+def _write_core_routing_diagnostic(event: Dict[str, Any]) -> None:
+    if os.getenv("BROUTEGPT_ROUTING_DEBUG", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return
+    raw_path = os.getenv("BROUTEGPT_ROUTING_LOG", "broutegpt_routing_debug.jsonl")
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"timestamp": time.time(), **event}, ensure_ascii=False, default=str) + "\n")
+    except Exception as exc:
+        print(f"[RoutingDiagnostics] Could not write {path}: {exc}", file=sys.stderr)
+
+
+def _post_json_with_diagnostics(
+    url: str,
+    *,
+    provider: str,
+    model_id: str,
+    json_body: Dict[str, Any],
+    headers: Optional[Dict[str, str]],
+    timeout: int,
+    request_context: Dict[str, Any],
+) -> requests.Response:
+    """Perform the provider POST and capture sanitized request/response metadata when enabled."""
+    debug_on = os.getenv("BROUTEGPT_ROUTING_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+    common = {
+        "mode": os.getenv("BROUTEGPT_DIAGNOSTIC_MODE", "core_router"),
+        "provider": provider,
+        "model": model_id,
+        "endpoint": _redact_secrets(url),
+        **request_context,
+    }
+    if debug_on:
+        _write_core_routing_diagnostic({"event": "provider_http_request", **common})
+    try:
+        response = requests.post(url, headers=headers, json=json_body, timeout=timeout)
+    except Exception as exc:
+        if debug_on:
+            _write_core_routing_diagnostic({
+                "event": "provider_http_transport_error",
+                **common,
+                "error_type": type(exc).__name__,
+                "error": _redact_secrets(str(exc))[:3000],
+            })
+        raise
+    if debug_on:
+        request_id = next(
+            (response.headers.get(k) for k in (
+                "x-request-id", "request-id", "x-amzn-requestid", "x-nvidia-request-id", "cf-ray"
+            ) if response.headers.get(k)),
+            None,
+        )
+        event = {
+            "event": "provider_http_response",
+            **common,
+            "http_status": int(response.status_code),
+            "reason": str(getattr(response, "reason", "") or ""),
+            "request_id": request_id,
+        }
+        if not response.ok:
+            event["response_body"] = _provider_error_body(response)
+        _write_core_routing_diagnostic(event)
+    return response
+
+
 class FreeLLMRouter:
     OPTIONS = {
         "1": "Local Ollama Models",
@@ -147,12 +265,18 @@ class FreeLLMRouter:
         cache_path: str = DEFAULT_CACHE_FILE,
         force_refresh: bool = False,
         timeout: int = 90,
+        local_models_enabled: Optional[bool] = None,
     ) -> None:
         keys = load_all_api_keys(env_path)
         for k, v in keys.items():
             os.environ[k] = v
         self.cache_path = Path(cache_path)
         self.timeout = timeout
+        if local_models_enabled is None:
+            env_local = os.getenv("BROUTEGPT_LOCAL_MODELS", "").strip().lower()
+            self.local_models_enabled = env_local in {"1", "true", "yes", "on"}
+        else:
+            self.local_models_enabled = bool(local_models_enabled)
         self.selected_option: Optional[str] = None
         self.custom_model: Optional[Dict[str, str]] = None
         self.models_by_option: Dict[str, List[Dict[str, Any]]] = {}
@@ -182,6 +306,49 @@ class FreeLLMRouter:
         elif not self.role_config:
             self.run_reconfiguration_drive()
 
+        provider_env_vars = {
+            "gemini": "GEMINI_API_KEY",
+            "groq": "GROQ_API_KEY",
+            "openrouter": "OPENROUTER_API_KEY",
+            "nvidia": "NVIDIA_API_KEY",
+            "huggingface": "HF_API_KEY",
+        }
+        provider_model_counts: Dict[str, int] = {}
+        for models in self.models_by_option.values():
+            for model in models:
+                provider = str(model.get("provider", "unknown")).lower()
+                provider_model_counts[provider] = provider_model_counts.get(provider, 0) + 1
+        _write_core_routing_diagnostic({
+            "event": "router_initialized",
+            "mode": os.getenv("BROUTEGPT_DIAGNOSTIC_MODE", "core_router"),
+            "env_file": str(Path(env_path).expanduser().resolve()),
+            "env_file_exists": Path(env_path).expanduser().exists(),
+            "cache_file": str(self.cache_path.expanduser().resolve()),
+            "cache_file_exists": self.cache_path.expanduser().exists(),
+            "force_refresh": force_refresh,
+            "configured_provider_keys": [
+                provider for provider, env_var in provider_env_vars.items()
+                if _is_valid_key(os.getenv(env_var))
+            ],
+            "model_counts_by_provider": provider_model_counts,
+            "model_counts_by_option": {
+                str(option): len(models) for option, models in self.models_by_option.items()
+            },
+        })
+
+    def set_model_cooldown(self, provider: str, model_id: str, seconds: float = MAX_COOLDOWN_SECONDS) -> float:
+        capped = min(max(float(seconds), 0.0), MAX_COOLDOWN_SECONDS)
+        self._cooldown_until[(provider, model_id)] = time.time() + capped
+        return capped
+
+    def set_local_models_enabled(self, enabled: bool) -> bool:
+        self.local_models_enabled = bool(enabled)
+        if self.local_models_enabled and not self.models_by_option.get("1"):
+            self.models_by_option["1"] = _sort_models(self._discover_ollama())
+        elif not self.local_models_enabled and self.selected_option == "1":
+            self.selected_option = None
+        return self.local_models_enabled
+
     def _save_cache(self) -> None:
         try:
             payload = {
@@ -195,7 +362,11 @@ class FreeLLMRouter:
     def _all_discovered_models(self) -> List[Dict[str, Any]]:
         all_items: List[Dict[str, Any]] = []
         for opt_key, items in self.models_by_option.items():
+            if opt_key == "1" and not self.local_models_enabled:
+                continue
             for m in items:
+                if not self.local_models_enabled and str(m.get("provider", "")).lower() == "ollama":
+                    continue
                 entry = dict(m)
                 entry["option"] = opt_key
                 all_items.append(entry)
@@ -358,6 +529,8 @@ class FreeLLMRouter:
         self.run_reconfiguration_drive()
 
     def _discover_ollama(self) -> List[Dict[str, Any]]:
+        if not self.local_models_enabled:
+            return []
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
         models = []
         try:
@@ -525,7 +698,12 @@ class FreeLLMRouter:
         return models
 
     def _get_option_models(self, option: str, vision_only: bool = False) -> List[Dict[str, Any]]:
-        pool = [m for m in self.models_by_option.get(option, []) if m.get("chat", True)]
+        if option == "1" and not self.local_models_enabled:
+            return []
+        pool = [
+            m for m in self.models_by_option.get(option, [])
+            if m.get("chat", True) and (self.local_models_enabled or str(m.get("provider", "")).lower() != "ollama")
+        ]
         if vision_only:
             pool = [m for m in pool if m.get("vision", False)]
         return pool
@@ -533,8 +711,12 @@ class FreeLLMRouter:
     def _get_ranked_models(self, top_n: Optional[int] = 10, vision_only: bool = False) -> List[Dict[str, Any]]:
         all_models: List[Dict[str, Any]] = []
         for opt_key, items in self.models_by_option.items():
+            if opt_key == "1" and not self.local_models_enabled:
+                continue
             for m in items:
                 if not m.get("chat", True):
+                    continue
+                if not self.local_models_enabled and str(m.get("provider", "")).lower() == "ollama":
                     continue
                 if vision_only and not m.get("vision"):
                     continue
@@ -547,8 +729,12 @@ class FreeLLMRouter:
     def _get_speed_ranked_models(self, top_n: Optional[int] = 10, vision_only: bool = False) -> List[Dict[str, Any]]:
         all_models: List[Dict[str, Any]] = []
         for opt_key, items in self.models_by_option.items():
+            if opt_key == "1" and not self.local_models_enabled:
+                continue
             for m in items:
                 if not m.get("chat", True):
+                    continue
+                if not self.local_models_enabled and str(m.get("provider", "")).lower() == "ollama":
                     continue
                 if vision_only and not m.get("vision"):
                     continue
@@ -768,8 +954,12 @@ class FreeLLMRouter:
         eligible: List[Dict[str, Any]] = []
         total_discovered = 0
         for opt_key, items in self.models_by_option.items():
+            if opt_key == "1" and not self.local_models_enabled:
+                continue
             for m in items:
                 if not m.get("chat", True):
+                    continue
+                if not self.local_models_enabled and str(m.get("provider", "")).lower() == "ollama":
                     continue
                 total_discovered += 1
                 if vision_only and not m.get("vision"):
@@ -886,6 +1076,9 @@ class FreeLLMRouter:
         if not model_id:
             print("[Router] Model ID cannot be empty. Returning to menu.")
             return False
+        if provider == "ollama" and not self.local_models_enabled:
+            print("[Router] Local Ollama models are disabled by default. Press 'l' in the menu (or pass --local-models) to enable.")
+            return False
         self.custom_model = {"provider": provider, "id": model_id}
         self.selected_option = "9"
         print(f"[Router] Active pipeline: Custom Model ({provider}:{model_id}) — will route back to choice menu on any error.")
@@ -898,12 +1091,17 @@ class FreeLLMRouter:
             if ":" in spec:
                 prov, mid = spec.split(":", 1)
                 prov, mid = prov.strip().lower(), mid.strip()
+                if prov == "ollama" and not self.local_models_enabled:
+                    sys.exit("Error: Local Ollama models are disabled by default. Pass --local-models to enable.")
                 if prov in PROVIDER_RATE_INFO:
                     self.custom_model = {"provider": prov, "id": mid}
                     self.selected_option = "9"
                     print(f"[Router] Non-interactive custom model configured: {prov}:{mid}")
                     return
             sys.exit("Error: Option 9 requires format 'provider:model_id' (e.g., groq:llama-3.3-70b-versatile).")
+
+        if opt == "1" and not self.local_models_enabled:
+            sys.exit("Error: Option 1 (Local Ollama Models) is disabled by default. Pass --local-models to enable.")
 
         if opt in self.OPTIONS or opt in ("7", "8", "10", "11", "deep"):
             self.selected_option = "deep" if opt in ("11", "deep") else opt
@@ -914,23 +1112,36 @@ class FreeLLMRouter:
 
     def select_provider_interactive(self, default_option: Optional[str] = None, vision_only: bool = False, preset_sources: Any = None) -> str:
         if default_option in self.OPTIONS or default_option in ("7", "8", "9", "10"):
-            self.selected_option = default_option
-            return default_option
+            if default_option == "1" and not self.local_models_enabled:
+                print("[Router] Local models are disabled by default. Press 'l' to enable.")
+            else:
+                self.selected_option = default_option
+                return default_option
         while True:
             print("\n=== Select Free LLM API Pipeline ===")
             for key, label in self.OPTIONS.items():
-                count = len(self._get_option_models(key, vision_only=vision_only))
-                print(f"  {key}. {label} ({count} {'vision ' if vision_only else ''}models)")
+                if key == "1" and not self.local_models_enabled:
+                    print(f"  {key}. {label} [DISABLED — press 'l' to enable]")
+                else:
+                    count = len(self._get_option_models(key, vision_only=vision_only))
+                    tag = " [ENABLED]" if key == "1" else ""
+                    print(f"  {key}. {label}{tag} ({count} {'vision ' if vision_only else ''}models)")
             ranked_count = len(self._get_ranked_models(top_n=10, vision_only=vision_only))
             speed_count = len(self._get_speed_ranked_models(top_n=10, vision_only=vision_only))
+            local_state = "ENABLED" if self.local_models_enabled else "DISABLED (default)"
             print("  6. Compare all models side-by-side by Token Limits (Top 10)")
             print(f"  7. Use Top-10 Token-Ranked Models (Rank 1 -> Rank {ranked_count} fallback)")
             print(f"  8. Compare & Rank Models by Output Speed (Top {speed_count} fastest tok/s fallback)")
             print("  9. Input a Custom Model (routes back to this menu if the model throws an error)")
             print(" 10. Smart Task-Sized Optimizer (Filter existing models by input/output -> fastest first)")
+            print(f"  l. Toggle local models [currently: {local_state}]")
             print("  r. Refresh free model lists & run Reconfiguration Drive")
             print("  c. View / re-run Reconfiguration Drive on current cached models")
-            choice = input("Enter option (1-10, r, or c): ").strip().lower()
+            choice = input("Enter option (1-10, l, r, or c): ").strip().lower()
+            if choice == "l":
+                now_enabled = self.set_local_models_enabled(not self.local_models_enabled)
+                print(f"[Router] Local models {'enabled' if now_enabled else 'disabled'}.")
+                continue
             if choice == "r":
                 self.discover_and_cache_models()
                 continue
@@ -989,13 +1200,16 @@ class FreeLLMRouter:
                 return "10"
 
             if choice in self.OPTIONS:
+                if choice == "1" and not self.local_models_enabled:
+                    print("[Router] Local models are disabled by default. Press 'l' to enable local models first.")
+                    continue
                 if not self._get_option_models(choice, vision_only=vision_only):
                     print(f"[Router] No models cached for option {choice}. Press 'r' to refresh.")
                     continue
                 self.selected_option = choice
                 print(f"[Router] Active pipeline: {self.OPTIONS[choice]}")
                 return choice
-            print("Invalid selection. Enter 1-10 or r.")
+            print("Invalid selection. Enter 1-10, l, r, or c.")
 
     def query(
         self,
@@ -1011,6 +1225,7 @@ class FreeLLMRouter:
     ) -> tuple[str, str]:
         all_images = list(dict.fromkeys(([image_path] if image_path else []) + list(image_paths or [])))
         vision_only = bool(all_images)
+        reconfig_attempts = 0
         while True:
             if not self.selected_option:
                 if not sys.stdin.isatty():
@@ -1093,14 +1308,21 @@ class FreeLLMRouter:
                     return text, f"{provider}:{mid}"
                 except Exception as exc:
                     safe_exc = _redact_secrets(exc)
-                    if "429" in safe_exc:
-                        self._cooldown_until[(provider, mid)] = time.time() + 60.0
+                    self.set_model_cooldown(provider, mid, MAX_COOLDOWN_SECONDS)
                     errors.append(f"{provider}:{mid} -> {safe_exc}")
                     print(f"[Fallback] {provider}:{mid} failed ({safe_exc}). Rerouting to next best model...")
 
-            print("[Router] All models in the selected option failed:\n" + "\n".join(errors))
+            print("[Router] All models in the active pool failed:\n" + "\n".join(errors))
+            if reconfig_attempts < 1:
+                reconfig_attempts += 1
+                print("[Router] Cloud resources exhausted — running Reconfiguration Drive (r) and resuming cloud routing automatically...")
+                self._cooldown_until.clear()
+                self.discover_and_cache_models()
+                if self.selected_option in ("2", "3", "4", "5") and not self._get_option_models(self.selected_option, vision_only=vision_only):
+                    self.selected_option = "10" if (sources is not None or vision_only) else "7"
+                continue
             if not sys.stdin.isatty():
-                sys.exit("Error in non-interactive mode: All models in selected option failed.")
+                sys.exit("Error in non-interactive mode: All models failed even after Reconfiguration Drive.")
             print("[Router] Routing back to the choice options menu...")
             self.selected_option = None
 
@@ -1121,6 +1343,18 @@ class FreeLLMRouter:
         encoded_imgs = [_encode_image(p) for p in resolved_imgs if Path(p).is_file()]
         prior_turns = list(history or [])
         self.last_call_usage = {"prompt_tokens": 0, "completion_tokens": 0, "source": "estimated"}
+        request_context = {
+            "prompt_chars": len(prompt or ""),
+            "system_prompt_chars": len(system_prompt or ""),
+            "history_message_count": len(prior_turns),
+            "history_roles": [str(turn.get("role", "")) for turn in prior_turns],
+            "history_chars": sum(len(str(turn.get("content", ""))) for turn in prior_turns),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "image_count": len(encoded_imgs),
+            "native_tools_enabled": bool(native_tools),
+            "native_tool_count": len(native_tools or []),
+        }
 
         if provider == "ollama":
             base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
@@ -1128,8 +1362,16 @@ class FreeLLMRouter:
             if encoded_imgs:
                 user_msg["images"] = [b64 for b64, _ in encoded_imgs]
             msgs = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + prior_turns + [user_msg]
-            resp = requests.post(f"{base_url}/api/chat", json={"model": model_id, "messages": msgs, "stream": False}, timeout=self.timeout)
-            resp.raise_for_status()
+            resp = _post_json_with_diagnostics(
+                f"{base_url}/api/chat",
+                provider=provider,
+                model_id=model_id,
+                json_body={"model": model_id, "messages": msgs, "stream": False},
+                headers=None,
+                timeout=self.timeout,
+                request_context=request_context,
+            )
+            _raise_for_provider_response(resp, provider, model_id, f"{base_url}/api/chat")
             data = resp.json()
             text = data.get("message", {}).get("content", "")
             if not text:
@@ -1161,8 +1403,16 @@ class FreeLLMRouter:
                 from broutegpt_agent.tool_schemas import to_gemini_tools
 
                 payload["tools"] = to_gemini_tools(native_tools)
-            resp = requests.post(url, json=payload, timeout=self.timeout)
-            resp.raise_for_status()
+            resp = _post_json_with_diagnostics(
+                url,
+                provider=provider,
+                model_id=model_id,
+                json_body=payload,
+                headers=None,
+                timeout=self.timeout,
+                request_context=request_context,
+            )
+            _raise_for_provider_response(resp, provider, model_id, url)
             data = resp.json()
             cand0 = data["candidates"][0]
             out_parts = cand0.get("content", {}).get("parts", [])
@@ -1187,11 +1437,14 @@ class FreeLLMRouter:
                 raise ValueError("Gemini output truncated mid-code-block (MAX_TOKENS)")
             return text
 
+        # Keep these as plain URLs. Markdown-formatted links are not valid
+        # requests endpoints and cause requests.post() to raise
+        # "No connection adapters were found" for every non-Gemini cloud API.
         endpoints = {
-            "groq": ("[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)", "GROQ_API_KEY"),
-            "openrouter": ("[https://openrouter.ai/api/v1/chat/completions](https://openrouter.ai/api/v1/chat/completions)", "OPENROUTER_API_KEY"),
-            "nvidia": ("[https://integrate.api.nvidia.com/v1/chat/completions](https://integrate.api.nvidia.com/v1/chat/completions)", "NVIDIA_API_KEY"),
-            "huggingface": ("[https://router.huggingface.co/v1/chat/completions](https://router.huggingface.co/v1/chat/completions)", "HF_API_KEY"),
+            "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY"),
+            "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY"),
+            "nvidia": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_API_KEY"),
+            "huggingface": ("https://router.huggingface.co/v1/chat/completions", "HF_API_KEY"),
         }
         url, env_var = endpoints[provider]
         if encoded_imgs:
@@ -1210,8 +1463,16 @@ class FreeLLMRouter:
 
             payload["tools"] = to_openai_tools(native_tools)
             payload["tool_choice"] = "auto"
-        resp = requests.post(url, headers={"Authorization": f"Bearer {os.getenv(env_var)}", "Content-Type": "application/json"}, json=payload, timeout=self.timeout)
-        resp.raise_for_status()
+        resp = _post_json_with_diagnostics(
+            url,
+            provider=provider,
+            model_id=model_id,
+            json_body=payload,
+            headers={"Authorization": f"Bearer {os.getenv(env_var)}", "Content-Type": "application/json"},
+            timeout=self.timeout,
+            request_context=request_context,
+        )
+        _raise_for_provider_response(resp, provider, model_id, url)
         data = resp.json()
         choice0 = data["choices"][0]
         msg0 = choice0.get("message") or {}
