@@ -219,7 +219,6 @@ class CloudFirstRouter:
         self._feedback_lock = threading.Lock()
         self._feedback_context: Dict[str, Any] = {"dp_id": 0, "step": 0, "run_mode": "direct"}
         self._session_penalties: Dict[tuple[str, str, str], int] = {}
-        self._session_provider_penalties: Dict[str, int] = {}
         self.last_winning_tier: Optional[str] = None
         self.last_winning_model: Optional[str] = None
         self.call_log: List[Dict[str, Any]] = []
@@ -316,16 +315,8 @@ class CloudFirstRouter:
         tier: str,
     ) -> List[Dict[str, Any]]:
         scorer_tier = self._normalize_scorer_tier(tier)
-        if scorer_tier is None or len(candidates) <= 1:
+        if self.task_scorer is None or scorer_tier is None or len(candidates) <= 1:
             return candidates
-        if self.task_scorer is None:
-            return sorted(
-                candidates,
-                key=lambda m: (
-                    int(self._session_penalties.get((scorer_tier, str(m.get("provider", "")), str(m.get("id", ""))), 0)),
-                    int(self._session_provider_penalties.get(str(m.get("provider", "")).lower(), 0)),
-                ),
-            )
         by_key: Dict[tuple[str, str], Dict[str, Any]] = {}
         for m in candidates:
             key = (str(m.get("provider", "")), str(m.get("id", "")))
@@ -346,7 +337,6 @@ class CloudFirstRouter:
             key=lambda m: (
                 -int(self.task_scorer.get_score(scorer_tier, str(m.get("provider", "")), str(m.get("id", "")))),
                 int(self._session_penalties.get((scorer_tier, str(m.get("provider", "")), str(m.get("id", ""))), 0)),
-                int(self._session_provider_penalties.get(str(m.get("provider", "")).lower(), 0)),
             )
         )
         return reordered
@@ -387,9 +377,6 @@ class CloudFirstRouter:
         penalty = 2 if hard_mismatch else 1
         pen_key = (scorer_tier, provider, model_id)
         self._session_penalties[pen_key] = min(20, self._session_penalties.get(pen_key, 0) + penalty)
-        if http_status == "402":
-            prov_key = provider.lower()
-            self._session_provider_penalties[prov_key] = min(20, self._session_provider_penalties.get(prov_key, 0) + 4)
         if self.task_scorer is not None and hasattr(self.task_scorer, "record_step_failure"):
             return int(self.task_scorer.record_step_failure(scorer_tier, provider, model_id, penalty=penalty))
         return None
@@ -399,7 +386,7 @@ class CloudFirstRouter:
         candidates: List[Dict[str, Any]],
         estimated_input_tokens: int,
     ) -> List[Dict[str, Any]]:
-        """Exclude models whose input_limit cannot fit estimated_input_tokens (falling back only if none fit)."""
+        """Place models whose input_limit comfortably fits estimated_input_tokens ahead of smaller-context models."""
         if estimated_input_tokens <= 0 or len(candidates) <= 1:
             return candidates
         fitting: List[Dict[str, Any]] = []
@@ -410,7 +397,7 @@ class CloudFirstRouter:
                 fitting.append(m)
             else:
                 too_small.append(m)
-        return fitting if fitting else too_small
+        return fitting + too_small
 
     @property
     def local_models_enabled(self) -> bool:
