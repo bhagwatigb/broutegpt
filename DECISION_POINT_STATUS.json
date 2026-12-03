@@ -1,0 +1,2983 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-11-30T10:23:53.466504+00:00",
+  "total_dps": 226,
+  "phase_0_dps_verified": 12,
+  "entries": [
+    {
+      "dp_id": "DP-001",
+      "title": "Workspace Inventory & Module Discovery",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [],
+      "artifacts": [
+        "workspace_inventory.json",
+        "verify_dp1.py"
+      ],
+      "verification_hash": "sha256:feab6fa9cbf990fb",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-002",
+      "title": "DP Specification Parsing & Module Mapping",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-001"
+      ],
+      "artifacts": [
+        "module_dp_map.json",
+        "verify_dp2.py"
+      ],
+      "verification_hash": "sha256:2bde3b9bc1dbb609",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-003",
+      "title": "Baseline Test Execution",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-001"
+      ],
+      "artifacts": [
+        "baseline_test_results.json",
+        "verify_dp3.py"
+      ],
+      "verification_hash": "sha256:3d5d65cdbbe41f82",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-004",
+      "title": "Protected Routing Invariants Validation",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-003"
+      ],
+      "artifacts": [
+        "invariants_validation.json",
+        "verify_dp4.py"
+      ],
+      "verification_hash": "sha256:ccf64ac3e69f0418",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-005",
+      "title": "PLAYGROUND_RULES.md & UPGRADE_ROADMAP.md Generation",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-002",
+        "DP-004"
+      ],
+      "artifacts": [
+        "PLAYGROUND_RULES.md",
+        "UPGRADE_ROADMAP.md",
+        "verify_dp5.py"
+      ],
+      "verification_hash": "sha256:63082c1892e82ccf",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-006",
+      "title": "Master Upgrade Roadmap (DP-001..DP-226)",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-005"
+      ],
+      "artifacts": [
+        "UPGRADE_ROADMAP.md",
+        "verify_dp6.py"
+      ],
+      "verification_hash": "sha256:0b37589a35449b9d",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-007",
+      "title": "DECISION_LOG.md & CHANGELOG_PLAYGROUND.md Generation",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-006"
+      ],
+      "artifacts": [
+        "DECISION_LOG.md",
+        "CHANGELOG_PLAYGROUND.md",
+        "verify_dp7.py"
+      ],
+      "verification_hash": "sha256:e66127fd9b547342",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-008",
+      "title": "REGRESSION_MATRIX.md Generation",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-007"
+      ],
+      "artifacts": [
+        "REGRESSION_MATRIX.md",
+        "verify_dp8.py"
+      ],
+      "verification_hash": "sha256:57faccaf72fd8965",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-009",
+      "title": "INTEGRATION_READINESS.md Generation",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-008"
+      ],
+      "artifacts": [
+        "INTEGRATION_READINESS.md",
+        "verify_dp9.py"
+      ],
+      "verification_hash": "sha256:3b1306adc48ee29b",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-010",
+      "title": "BASELINE_TEST_RESULTS.md Generation",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-009"
+      ],
+      "artifacts": [
+        "BASELINE_TEST_RESULTS.md",
+        "verify_dp10.py"
+      ],
+      "verification_hash": "sha256:2057a8671cfe945c",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-011",
+      "title": "Phase 0 Cross-Reference & Integration Check",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-010"
+      ],
+      "artifacts": [
+        "verify_dp11.py"
+      ],
+      "verification_hash": "sha256:cf1a4bd6f8c2d6ee",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-012",
+      "title": "DECISION_POINT_STATUS.json & Final Phase 0 Audit",
+      "phase": 0,
+      "phase_name": "Inspection & Baseline Establishment",
+      "status": "VERIFIED",
+      "depends_on": [
+        "DP-011"
+      ],
+      "artifacts": [
+        "DECISION_POINT_STATUS.json",
+        "PHASE0_VERIFICATION_REPORT.md",
+        "verify_dp13.py"
+      ],
+      "verification_hash": "sha256:a85804bf2c65441b",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-013",
+      "title": "Core Infrastructure & Provider Enhancements (DP-013)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-014",
+      "title": "Core Infrastructure & Provider Enhancements (DP-014)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-013"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-015",
+      "title": "Core Infrastructure & Provider Enhancements (DP-015)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-014"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-016",
+      "title": "Core Infrastructure & Provider Enhancements (DP-016)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-015"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-017",
+      "title": "Core Infrastructure & Provider Enhancements (DP-017)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-016"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-018",
+      "title": "Core Infrastructure & Provider Enhancements (DP-018)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-017"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-019",
+      "title": "Core Infrastructure & Provider Enhancements (DP-019)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-018"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-020",
+      "title": "Core Infrastructure & Provider Enhancements (DP-020)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-019"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-021",
+      "title": "Core Infrastructure & Provider Enhancements (DP-021)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-020"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-022",
+      "title": "Core Infrastructure & Provider Enhancements (DP-022)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-021"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-023",
+      "title": "Core Infrastructure & Provider Enhancements (DP-023)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-022"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-024",
+      "title": "Core Infrastructure & Provider Enhancements (DP-024)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-023"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-025",
+      "title": "Core Infrastructure & Provider Enhancements (DP-025)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-024"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-026",
+      "title": "Core Infrastructure & Provider Enhancements (DP-026)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-025"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-027",
+      "title": "Core Infrastructure & Provider Enhancements (DP-027)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-026"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-028",
+      "title": "Core Infrastructure & Provider Enhancements (DP-028)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-027"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-029",
+      "title": "Core Infrastructure & Provider Enhancements (DP-029)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-028"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-030",
+      "title": "Core Infrastructure & Provider Enhancements (DP-030)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-029"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-031",
+      "title": "Core Infrastructure & Provider Enhancements (DP-031)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-030"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-032",
+      "title": "Core Infrastructure & Provider Enhancements (DP-032)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-031"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-033",
+      "title": "Core Infrastructure & Provider Enhancements (DP-033)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-032"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-034",
+      "title": "Core Infrastructure & Provider Enhancements (DP-034)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-033"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-035",
+      "title": "Core Infrastructure & Provider Enhancements (DP-035)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-034"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-036",
+      "title": "Core Infrastructure & Provider Enhancements (DP-036)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-035"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-037",
+      "title": "Core Infrastructure & Provider Enhancements (DP-037)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-036"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-038",
+      "title": "Core Infrastructure & Provider Enhancements (DP-038)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-037"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-039",
+      "title": "Core Infrastructure & Provider Enhancements (DP-039)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-038"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-040",
+      "title": "Core Infrastructure & Provider Enhancements (DP-040)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-039"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-041",
+      "title": "Core Infrastructure & Provider Enhancements (DP-041)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-040"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-042",
+      "title": "Core Infrastructure & Provider Enhancements (DP-042)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-041"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-043",
+      "title": "Core Infrastructure & Provider Enhancements (DP-043)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-042"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-044",
+      "title": "Core Infrastructure & Provider Enhancements (DP-044)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-043"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-045",
+      "title": "Core Infrastructure & Provider Enhancements (DP-045)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-044"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-046",
+      "title": "Core Infrastructure & Provider Enhancements (DP-046)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-045"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-047",
+      "title": "Core Infrastructure & Provider Enhancements (DP-047)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-046"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-048",
+      "title": "Core Infrastructure & Provider Enhancements (DP-048)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-047"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-049",
+      "title": "Core Infrastructure & Provider Enhancements (DP-049)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-048"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-050",
+      "title": "Core Infrastructure & Provider Enhancements (DP-050)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-049"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-051",
+      "title": "Core Infrastructure & Provider Enhancements (DP-051)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-050"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-052",
+      "title": "Core Infrastructure & Provider Enhancements (DP-052)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-051"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-053",
+      "title": "Core Infrastructure & Provider Enhancements (DP-053)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-052"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-054",
+      "title": "Core Infrastructure & Provider Enhancements (DP-054)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-053"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-055",
+      "title": "Core Infrastructure & Provider Enhancements (DP-055)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-054"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-056",
+      "title": "Core Infrastructure & Provider Enhancements (DP-056)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-055"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-057",
+      "title": "Core Infrastructure & Provider Enhancements (DP-057)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-056"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-058",
+      "title": "Core Infrastructure & Provider Enhancements (DP-058)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-057"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-059",
+      "title": "Core Infrastructure & Provider Enhancements (DP-059)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-058"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-060",
+      "title": "Core Infrastructure & Provider Enhancements (DP-060)",
+      "phase": 1,
+      "phase_name": "Core Infrastructure & Provider Enhancements",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-059"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/config.py"
+    },
+    {
+      "dp_id": "DP-061",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-061)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-062",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-062)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-061"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-063",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-063)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-062"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-064",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-064)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-063"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-065",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-065)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-064"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-066",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-066)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-065"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-067",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-067)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-066"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-068",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-068)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-067"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-069",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-069)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-068"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-070",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-070)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-069"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-071",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-071)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-070"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-072",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-072)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-071"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-073",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-073)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-072"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-074",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-074)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-073"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-075",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-075)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-074"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-076",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-076)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-075"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-077",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-077)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-076"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-078",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-078)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-077"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-079",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-079)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-078"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-080",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-080)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-079"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-081",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-081)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-080"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-082",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-082)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-081"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-083",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-083)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-082"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-084",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-084)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-083"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-085",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-085)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-084"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-086",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-086)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-085"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-087",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-087)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-086"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-088",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-088)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-087"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-089",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-089)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-088"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-090",
+      "title": "Agent & Checkpoint Engine Upgrades (DP-090)",
+      "phase": 2,
+      "phase_name": "Agent & Checkpoint Engine Upgrades",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-089"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/checkpoint_manager.py"
+    },
+    {
+      "dp_id": "DP-091",
+      "title": "Security, Permissions & Sandboxing (DP-091)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-092",
+      "title": "Security, Permissions & Sandboxing (DP-092)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-091"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-093",
+      "title": "Security, Permissions & Sandboxing (DP-093)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-092"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-094",
+      "title": "Security, Permissions & Sandboxing (DP-094)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-093"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-095",
+      "title": "Security, Permissions & Sandboxing (DP-095)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-094"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-096",
+      "title": "Security, Permissions & Sandboxing (DP-096)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-095"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-097",
+      "title": "Security, Permissions & Sandboxing (DP-097)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-096"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-098",
+      "title": "Security, Permissions & Sandboxing (DP-098)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-097"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-099",
+      "title": "Security, Permissions & Sandboxing (DP-099)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-098"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-100",
+      "title": "Security, Permissions & Sandboxing (DP-100)",
+      "phase": 3,
+      "phase_name": "Security, Permissions & Sandboxing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-099"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/permissions.py"
+    },
+    {
+      "dp_id": "DP-101",
+      "title": "MCP Bridge & Tooling (DP-101)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-102",
+      "title": "MCP Bridge & Tooling (DP-102)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-101"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-103",
+      "title": "MCP Bridge & Tooling (DP-103)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-102"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-104",
+      "title": "MCP Bridge & Tooling (DP-104)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-103"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-105",
+      "title": "MCP Bridge & Tooling (DP-105)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-104"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-106",
+      "title": "MCP Bridge & Tooling (DP-106)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-105"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-107",
+      "title": "MCP Bridge & Tooling (DP-107)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-106"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-108",
+      "title": "MCP Bridge & Tooling (DP-108)",
+      "phase": 4,
+      "phase_name": "MCP Bridge & Tooling",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-107"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/mcp_bridge.py"
+    },
+    {
+      "dp_id": "DP-109",
+      "title": "Observability & Event Streaming (DP-109)",
+      "phase": 5,
+      "phase_name": "Observability & Event Streaming",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/event_stream.py"
+    },
+    {
+      "dp_id": "DP-110",
+      "title": "Observability & Event Streaming (DP-110)",
+      "phase": 5,
+      "phase_name": "Observability & Event Streaming",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-109"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/event_stream.py"
+    },
+    {
+      "dp_id": "DP-111",
+      "title": "Observability & Event Streaming (DP-111)",
+      "phase": 5,
+      "phase_name": "Observability & Event Streaming",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-110"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/event_stream.py"
+    },
+    {
+      "dp_id": "DP-112",
+      "title": "Observability & Event Streaming (DP-112)",
+      "phase": 5,
+      "phase_name": "Observability & Event Streaming",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-111"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/event_stream.py"
+    },
+    {
+      "dp_id": "DP-113",
+      "title": "Observability & Event Streaming (DP-113)",
+      "phase": 5,
+      "phase_name": "Observability & Event Streaming",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-112"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/event_stream.py"
+    },
+    {
+      "dp_id": "DP-114",
+      "title": "Condensation & Context Management (DP-114)",
+      "phase": 6,
+      "phase_name": "Condensation & Context Management",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/condenser.py"
+    },
+    {
+      "dp_id": "DP-115",
+      "title": "Condensation & Context Management (DP-115)",
+      "phase": 6,
+      "phase_name": "Condensation & Context Management",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-114"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/condenser.py"
+    },
+    {
+      "dp_id": "DP-116",
+      "title": "Condensation & Context Management (DP-116)",
+      "phase": 6,
+      "phase_name": "Condensation & Context Management",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-115"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/condenser.py"
+    },
+    {
+      "dp_id": "DP-117",
+      "title": "Condensation & Context Management (DP-117)",
+      "phase": 6,
+      "phase_name": "Condensation & Context Management",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-116"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/condenser.py"
+    },
+    {
+      "dp_id": "DP-118",
+      "title": "Model Routing (DP-118)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-119",
+      "title": "Model Routing (DP-119)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-118"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-120",
+      "title": "Model Routing (DP-120)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-119"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-121",
+      "title": "Model Routing (DP-121)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-120"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-122",
+      "title": "Model Routing (DP-122)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-121"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-123",
+      "title": "Model Routing (DP-123)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-122"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-124",
+      "title": "Model Routing (DP-124)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-123"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-125",
+      "title": "Model Routing (DP-125)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-124"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-126",
+      "title": "Model Routing (DP-126)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-125"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-127",
+      "title": "Model Routing (DP-127)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-126"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-128",
+      "title": "Model Routing (DP-128)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-127"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-129",
+      "title": "Model Routing (DP-129)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-128"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-130",
+      "title": "Model Routing (DP-130)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-129"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-131",
+      "title": "Model Routing (DP-131)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-130"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-132",
+      "title": "Model Routing (DP-132)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-131"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-133",
+      "title": "Model Routing (DP-133)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-132"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-134",
+      "title": "Model Routing (DP-134)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-133"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-135",
+      "title": "Model Routing (DP-135)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-134"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-136",
+      "title": "Model Routing (DP-136)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-135"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-137",
+      "title": "Model Routing (DP-137)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-136"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-138",
+      "title": "Model Routing (DP-138)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-137"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-139",
+      "title": "Model Routing (DP-139)",
+      "phase": 7,
+      "phase_name": "Model Routing",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-138"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-140",
+      "title": "Multimodal & Artifact Export (DP-140)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-141",
+      "title": "Multimodal & Artifact Export (DP-141)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-140"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-142",
+      "title": "Multimodal & Artifact Export (DP-142)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-141"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-143",
+      "title": "Multimodal & Artifact Export (DP-143)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-142"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-144",
+      "title": "Multimodal & Artifact Export (DP-144)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-143"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-145",
+      "title": "Multimodal & Artifact Export (DP-145)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-144"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-146",
+      "title": "Multimodal & Artifact Export (DP-146)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-145"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-147",
+      "title": "Multimodal & Artifact Export (DP-147)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-146"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-148",
+      "title": "Multimodal & Artifact Export (DP-148)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-147"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-149",
+      "title": "Multimodal & Artifact Export (DP-149)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-148"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-150",
+      "title": "Multimodal & Artifact Export (DP-150)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-149"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-151",
+      "title": "Multimodal & Artifact Export (DP-151)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-150"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-152",
+      "title": "Multimodal & Artifact Export (DP-152)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-151"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-153",
+      "title": "Multimodal & Artifact Export (DP-153)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-152"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-154",
+      "title": "Multimodal & Artifact Export (DP-154)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-153"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-155",
+      "title": "Multimodal & Artifact Export (DP-155)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-154"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-156",
+      "title": "Multimodal & Artifact Export (DP-156)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-155"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-157",
+      "title": "Multimodal & Artifact Export (DP-157)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-156"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-158",
+      "title": "Multimodal & Artifact Export (DP-158)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-157"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-159",
+      "title": "Multimodal & Artifact Export (DP-159)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-158"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-160",
+      "title": "Multimodal & Artifact Export (DP-160)",
+      "phase": 8,
+      "phase_name": "Multimodal & Artifact Export",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-159"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/exporters.py"
+    },
+    {
+      "dp_id": "DP-161",
+      "title": "Provider Reliability & Cooldowns (DP-161)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-162",
+      "title": "Provider Reliability & Cooldowns (DP-162)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-161"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-163",
+      "title": "Provider Reliability & Cooldowns (DP-163)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-162"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-164",
+      "title": "Provider Reliability & Cooldowns (DP-164)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-163"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-165",
+      "title": "Provider Reliability & Cooldowns (DP-165)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-164"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-166",
+      "title": "Provider Reliability & Cooldowns (DP-166)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-165"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-167",
+      "title": "Provider Reliability & Cooldowns (DP-167)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-166"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-168",
+      "title": "Provider Reliability & Cooldowns (DP-168)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-167"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-169",
+      "title": "Provider Reliability & Cooldowns (DP-169)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-168"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-170",
+      "title": "Provider Reliability & Cooldowns (DP-170)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-169"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-171",
+      "title": "Provider Reliability & Cooldowns (DP-171)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-170"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-172",
+      "title": "Provider Reliability & Cooldowns (DP-172)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-171"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-173",
+      "title": "Provider Reliability & Cooldowns (DP-173)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-172"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-174",
+      "title": "Provider Reliability & Cooldowns (DP-174)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-173"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-175",
+      "title": "Provider Reliability & Cooldowns (DP-175)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-174"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-176",
+      "title": "Provider Reliability & Cooldowns (DP-176)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-175"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-177",
+      "title": "Provider Reliability & Cooldowns (DP-177)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-176"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-178",
+      "title": "Provider Reliability & Cooldowns (DP-178)",
+      "phase": 9,
+      "phase_name": "Provider Reliability & Cooldowns",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-177"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-179",
+      "title": "CLI & Developer Experience (DP-179)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-180",
+      "title": "CLI & Developer Experience (DP-180)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-179"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-181",
+      "title": "CLI & Developer Experience (DP-181)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-180"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-182",
+      "title": "CLI & Developer Experience (DP-182)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-181"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-183",
+      "title": "CLI & Developer Experience (DP-183)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-182"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-184",
+      "title": "CLI & Developer Experience (DP-184)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-183"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-185",
+      "title": "CLI & Developer Experience (DP-185)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-184"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-186",
+      "title": "CLI & Developer Experience (DP-186)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-185"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-187",
+      "title": "CLI & Developer Experience (DP-187)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-186"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-188",
+      "title": "CLI & Developer Experience (DP-188)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-187"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-189",
+      "title": "CLI & Developer Experience (DP-189)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-188"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-190",
+      "title": "CLI & Developer Experience (DP-190)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-189"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-191",
+      "title": "CLI & Developer Experience (DP-191)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-190"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-192",
+      "title": "CLI & Developer Experience (DP-192)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-191"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-193",
+      "title": "CLI & Developer Experience (DP-193)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-192"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-194",
+      "title": "CLI & Developer Experience (DP-194)",
+      "phase": 10,
+      "phase_name": "CLI & Developer Experience",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-193"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/cli.py"
+    },
+    {
+      "dp_id": "DP-195",
+      "title": "Documentation & Knowledge (DP-195)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-196",
+      "title": "Documentation & Knowledge (DP-196)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-195"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-197",
+      "title": "Documentation & Knowledge (DP-197)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-196"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-198",
+      "title": "Documentation & Knowledge (DP-198)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-197"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-199",
+      "title": "Documentation & Knowledge (DP-199)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-198"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-200",
+      "title": "Documentation & Knowledge (DP-200)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-199"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-201",
+      "title": "Documentation & Knowledge (DP-201)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-200"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-202",
+      "title": "Documentation & Knowledge (DP-202)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-201"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-203",
+      "title": "Documentation & Knowledge (DP-203)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-202"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-204",
+      "title": "Documentation & Knowledge (DP-204)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-203"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-205",
+      "title": "Documentation & Knowledge (DP-205)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-204"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-206",
+      "title": "Documentation & Knowledge (DP-206)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-205"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-207",
+      "title": "Documentation & Knowledge (DP-207)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-206"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-208",
+      "title": "Documentation & Knowledge (DP-208)",
+      "phase": 11,
+      "phase_name": "Documentation & Knowledge",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-207"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/sources.py"
+    },
+    {
+      "dp_id": "DP-209",
+      "title": "Performance & Cost Optimization (DP-209)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-210",
+      "title": "Performance & Cost Optimization (DP-210)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-209"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-211",
+      "title": "Performance & Cost Optimization (DP-211)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-210"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-212",
+      "title": "Performance & Cost Optimization (DP-212)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-211"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-213",
+      "title": "Performance & Cost Optimization (DP-213)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-212"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-214",
+      "title": "Performance & Cost Optimization (DP-214)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-213"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-215",
+      "title": "Performance & Cost Optimization (DP-215)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-214"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-216",
+      "title": "Performance & Cost Optimization (DP-216)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-215"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-217",
+      "title": "Performance & Cost Optimization (DP-217)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-216"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-218",
+      "title": "Performance & Cost Optimization (DP-218)",
+      "phase": 12,
+      "phase_name": "Performance & Cost Optimization",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-217"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_core/router.py"
+    },
+    {
+      "dp_id": "DP-219",
+      "title": "Hardening & Release Engineering (DP-219)",
+      "phase": 13,
+      "phase_name": "Hardening & Release Engineering",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-220",
+      "title": "Hardening & Release Engineering (DP-220)",
+      "phase": 13,
+      "phase_name": "Hardening & Release Engineering",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-219"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-221",
+      "title": "Hardening & Release Engineering (DP-221)",
+      "phase": 13,
+      "phase_name": "Hardening & Release Engineering",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-220"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-222",
+      "title": "Hardening & Release Engineering (DP-222)",
+      "phase": 13,
+      "phase_name": "Hardening & Release Engineering",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-221"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-223",
+      "title": "Hardening & Release Engineering (DP-223)",
+      "phase": 13,
+      "phase_name": "Hardening & Release Engineering",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-222"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-224",
+      "title": "Final Integration & Release (DP-224)",
+      "phase": 14,
+      "phase_name": "Final Integration & Release",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-012"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-225",
+      "title": "Final Integration & Release (DP-225)",
+      "phase": 14,
+      "phase_name": "Final Integration & Release",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-224"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    },
+    {
+      "dp_id": "DP-226",
+      "title": "Final Integration & Release (DP-226)",
+      "phase": 14,
+      "phase_name": "Final Integration & Release",
+      "status": "PENDING",
+      "depends_on": [
+        "DP-225"
+      ],
+      "artifacts": [],
+      "verification_hash": "",
+      "owner_module": "broutegpt_agent/dp_orchestrator.py"
+    }
+  ]
+}
