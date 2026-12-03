@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from broutegpt import _estimate_text_tokens
+from broutegpt_core.sources import _estimate_text_tokens
 from .event_stream import AgentEvent, EventStream
 from .router_adapter import CloudFirstRouter
 
