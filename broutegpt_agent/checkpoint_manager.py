@@ -576,3 +576,105 @@ class CheckpointManager:
         self._run_git(["worktree", "prune"], check=False)
         self._run_git(["branch", "-D", branch_name], check=False)
 
+    def _ensure_lock(self):
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            import threading
+            lock = threading.RLock()
+            self._lock = lock
+        return lock
+
+    def verify_manifest_integrity(self) -> dict:
+        with self._ensure_lock():
+            recs = list(self.records) if isinstance(getattr(self, "records", None), list) else []
+            missing_commits = []
+            out_of_order_seqs = []
+            prev_seq = -1
+            for rec in recs:
+                commit_hash = getattr(rec, "commit_hash", "") or ""
+                if commit_hash:
+                    chk = self._run_git(["cat-file", "-e", f"{commit_hash}^{{commit}}"], check=False)
+                    if chk.returncode != 0:
+                        missing_commits.append(commit_hash)
+                seq = getattr(rec, "event_id", 0)
+                if isinstance(seq, int):
+                    if seq < prev_seq:
+                        out_of_order_seqs.append(seq)
+                    prev_seq = seq
+            return {
+                "valid": (len(missing_commits) == 0 and len(out_of_order_seqs) == 0),
+                "total_records": len(recs),
+                "missing_commits": missing_commits,
+                "out_of_order_seqs": out_of_order_seqs,
+            }
+
+    def prune_stale_worktrees(self) -> list:
+        with self._ensure_lock():
+            self._run_git(["worktree", "prune", "--expire", "now"], check=False)
+            wt_root = self.state_dir / "worktrees"
+            removed = []
+            if not wt_root.exists():
+                return removed
+            active_paths = set()
+            wt_list = self._run_git(["worktree", "list", "--porcelain"], check=False)
+            if wt_list.returncode == 0:
+                for line in wt_list.stdout.splitlines():
+                    if line.startswith("worktree "):
+                        active_paths.add(line.split(" ", 1)[1].strip())
+            for child in sorted(wt_root.iterdir()):
+                if child.is_dir() and child.name.startswith("dp-"):
+                    resolved = str(child.resolve())
+                    if str(child) not in active_paths and resolved not in active_paths:
+                        shutil.rmtree(child, ignore_errors=True)
+                        removed.append(str(child))
+            return removed
+
+    def rollback_to_verified_dp(self, dp_id=None, scope: str = "both") -> dict:
+        with self._ensure_lock():
+            recs = list(self.records) if isinstance(getattr(self, "records", None), list) else []
+            target_rec = None
+            if dp_id is not None:
+                for rec in reversed(recs):
+                    if getattr(rec, "is_dp_verified", False) and getattr(rec, "dp_index", None) == dp_id:
+                        target_rec = rec
+                        break
+            if target_rec is None:
+                target_rec = self.latest_verified_step()
+            if target_rec is None:
+                return {
+                    "rolled_back": False,
+                    "target_step": None,
+                    "dp_id": dp_id,
+                    "scope": scope,
+                }
+            step_id = getattr(target_rec, "step_id", None)
+            self.rollback_to_step(step_id, scope=scope)
+            return {
+                "rolled_back": True,
+                "target_step": step_id,
+                "dp_id": getattr(target_rec, "dp_index", dp_id),
+                "scope": scope,
+            }
+
+    def get_dp_checkpoint_summary(self) -> dict:
+        with self._ensure_lock():
+            recs = list(self.records) if isinstance(getattr(self, "records", None), list) else []
+            verified_dps = sorted({
+                getattr(r, "dp_index")
+                for r in recs
+                if getattr(r, "is_dp_verified", False) and getattr(r, "dp_index", None) is not None
+            })
+            latest_ver = self.latest_verified_step()
+            wt_root = self.state_dir / "worktrees"
+            worktree_count = len(list(wt_root.iterdir())) if wt_root.exists() else 0
+            branches_dir = self.state_dir / "branches"
+            branch_count = len(list(branches_dir.iterdir())) if branches_dir.exists() else 0
+            return {
+                "total_records": len(recs),
+                "verified_dp_ids": verified_dps,
+                "latest_verified_step": getattr(latest_ver, "step_id", None) if latest_ver else None,
+                "worktree_count": worktree_count,
+                "branch_count": branch_count,
+            }
+
+

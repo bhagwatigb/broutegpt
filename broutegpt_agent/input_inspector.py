@@ -119,3 +119,35 @@ class InputInspector:
             "full_payload": payload,
         }
 
+    def summarize_workspace_inputs(self, project_dir: Optional[str | Path] = None) -> Dict[str, Any]:
+        root = Path(project_dir).expanduser().resolve() if project_dir is not None else Path.cwd().resolve()
+        sample_dir = root / "sample_inputs"
+        search_root = sample_dir if sample_dir.is_dir() else root
+        files = [
+            p for p in sorted(search_root.rglob("*"))
+            if p.is_file() and not any(part.startswith(".") or part == "__pycache__" for part in p.parts)
+        ]
+        total_bytes = 0
+        extensions: Dict[str, int] = {}
+        samples: List[str] = []
+        for fpath in files:
+            try:
+                sz = fpath.stat().st_size
+            except OSError:
+                sz = 0
+            total_bytes += sz
+            ext = fpath.suffix.lower() or "<none>"
+            extensions[ext] = extensions.get(ext, 0) + 1
+            if len(samples) < 10:
+                try:
+                    samples.append(str(fpath.relative_to(root)))
+                except ValueError:
+                    samples.append(str(fpath))
+        return {
+            "file_count": len(files),
+            "total_bytes": total_bytes,
+            "extensions": extensions,
+            "samples": samples,
+        }
+
+

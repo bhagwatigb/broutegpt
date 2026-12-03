@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from broutegpt_core.config import _redact_secrets
 from .terminal_executor import _scrub_child_env
 
 
@@ -67,10 +68,11 @@ class HookEngine:
                 if isinstance(item, str) and item.strip():
                     specs.append({"command": item.strip(), "matcher": "", "timeout": self.default_timeout})
                 elif isinstance(item, dict) and str(item.get("command") or "").strip():
+                    raw_to = item.get("timeout_sec") if item.get("timeout_sec") is not None else item.get("timeout")
                     specs.append({
                         "command": str(item["command"]).strip(),
                         "matcher": str(item.get("matcher") or "").strip(),
-                        "timeout": int(item.get("timeout") or self.default_timeout),
+                        "timeout": float(raw_to if raw_to is not None else self.default_timeout),
                     })
         return specs
 
@@ -137,14 +139,41 @@ class HookEngine:
                     env=env,
                 )
             except subprocess.TimeoutExpired:
-                warnings.append(f"Hook '{spec['command']}' timed out after {spec['timeout']}s")
+                warnings.append(_redact_secrets(f"Hook '{spec['command']}' timed out after {spec['timeout']}s"))
                 continue
             except Exception as exc:
-                warnings.append(f"Hook '{spec['command']}' failed to start: {exc}")
+                warnings.append(_redact_secrets(f"Hook '{spec['command']}' failed to start: {exc}"))
                 continue
 
-            out_txt = (proc.stdout or "").strip()
-            err_txt = (proc.stderr or "").strip()
+            out_txt = _redact_secrets((proc.stdout or "").strip())
+            err_txt = _redact_secrets((proc.stderr or "").strip())
+
+            parsed_json = None
+            if out_txt.startswith("{") and out_txt.endswith("}"):
+                try:
+                    cand = json.loads(out_txt)
+                    if isinstance(cand, dict):
+                        parsed_json = cand
+                except Exception:
+                    parsed_json = None
+
+            if parsed_json is not None:
+                decision = str(parsed_json.get("decision") or "").strip().lower()
+                extra_ctx = _redact_secrets(str(parsed_json.get("additionalContext") or "").strip())
+                if extra_ctx:
+                    context_chunks.append(extra_ctx)
+                if decision == "block":
+                    reason = _redact_secrets(
+                        str(parsed_json.get("reason") or err_txt or f"Blocked by {event_name} JSON hook decision")
+                    )
+                    return HookDispatchResult(
+                        event=event_name,
+                        executed_count=executed,
+                        blocked=True,
+                        block_reason=reason,
+                        additional_context="\n".join(context_chunks).strip(),
+                        warnings=warnings,
+                    )
 
             if proc.returncode == 2:
                 reason = err_txt or out_txt or f"Blocked by {event_name} hook (exit code 2)"
@@ -157,11 +186,11 @@ class HookEngine:
                     warnings=warnings,
                 )
 
-            if out_txt:
+            if out_txt and parsed_json is None:
                 context_chunks.append(out_txt)
             if proc.returncode != 0:
                 warnings.append(
-                    f"Hook '{spec['command']}' exited with code {proc.returncode}: {err_txt or out_txt}"
+                    _redact_secrets(f"Hook '{spec['command']}' exited with code {proc.returncode}: {err_txt or out_txt}")
                 )
 
         return HookDispatchResult(

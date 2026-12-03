@@ -1,5 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -104,7 +106,9 @@ class _IsolatedMemoryEventStream(EventStream):
         self.project_root = project_root
         self.state_dir = project_root / ".broutegpt"
         self.log_path = self.state_dir / "subagent_ephemeral.jsonl"
+        self._lock = threading.RLock()
         self._events: List[AgentEvent] = []
+        self._corrupt_lines_skipped: int = 0
 
     def _load(self) -> None:
         return None
@@ -270,4 +274,19 @@ class ExploreSubagent:
             model_used=last_model,
             events_recorded=len(iso_stream.events),
         )
+
+    def run_parallel_explorations(
+        self,
+        tasks: List[str],
+        scope_path: str = ".",
+        max_workers: int = 3,
+    ) -> List[SubagentReport]:
+        """Execute independent read-only exploration tasks concurrently while preserving input order."""
+        clean_tasks = [str(t).strip() for t in (tasks or []) if str(t).strip()]
+        if not clean_tasks:
+            return []
+        workers = max(1, min(int(max_workers), len(clean_tasks)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(self.run, task, scope_path) for task in clean_tasks]
+            return [fut.result() for fut in futures]
 

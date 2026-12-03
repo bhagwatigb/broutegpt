@@ -186,6 +186,20 @@ class StdioMCPClient:
             raise RuntimeError(output)
         return output
 
+    def is_alive(self) -> bool:
+        if self._proc is None:
+            return False
+        return self._proc.poll() is None
+
+    def health_check(self) -> Dict[str, Any]:
+        alive = self.is_alive()
+        return {
+            "server": self.server_name,
+            "alive": alive,
+            "initialized": bool(self._initialized),
+            "pid": self._proc.pid if (self._proc is not None and alive) else None,
+        }
+
     def close(self) -> None:
         if self._proc is None:
             return
@@ -378,6 +392,37 @@ class MCPRegistry:
         for client in list(self._clients.values()):
             client.close()
         self._clients.clear()
+
+    def health_check(self) -> Dict[str, Dict[str, Any]]:
+        report: Dict[str, Dict[str, Any]] = {}
+        for name in self.configured_servers:
+            client = self._clients.get(name)
+            if client is not None:
+                report[name] = client.health_check()
+            else:
+                report[name] = {
+                    "server": name,
+                    "alive": False,
+                    "initialized": False,
+                    "pid": None,
+                }
+        return report
+
+    def reconnect_server(self, server_name: str) -> bool:
+        if server_name not in self._server_configs:
+            return False
+        existing = self._clients.pop(server_name, None)
+        if existing is not None:
+            try:
+                existing.close()
+            except Exception:
+                pass
+        try:
+            client = self._get_client(server_name)
+            client.list_tools()
+            return client.is_alive()
+        except Exception:
+            return False
 
 
 # ============================================================================

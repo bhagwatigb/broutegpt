@@ -1255,9 +1255,22 @@ class DPOrchestrator:
                     dp_index=dp_id,
                 )
 
+        rollback_info: Dict[str, Any] = {"rolled_back": False, "target_step": None, "dp_id": dp_id, "scope": "both"}
+        if hasattr(self.checkpoints, "rollback_to_verified_dp"):
+            try:
+                rollback_info = self.checkpoints.rollback_to_verified_dp(dp_id=dp_id, scope="both")
+            except Exception as exc:
+                rollback_info = {"rolled_back": False, "error": str(exc), "dp_id": dp_id}
+        self.stream.append(
+            "note",
+            f"DP {dp_id} exhausted {self.max_steps_per_dp} steps without verification; rollback status: {json.dumps(rollback_info)}",
+            dp_index=dp_id,
+            model=last_model_used,
+            meta={"failed_dp_rollback": rollback_info},
+        )
         raise RuntimeError(
             f"DP {dp_id} ('{title}') did not pass verification within {self.max_steps_per_dp} steps "
-            f"(last model: {last_model_used}). Inspect timeline with `--timeline`."
+            f"(last model: {last_model_used}; rollback={rollback_info}). Inspect timeline with `--timeline`."
         )
 
     def plan_only(

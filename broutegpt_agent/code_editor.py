@@ -1,10 +1,12 @@
 import ast
 import hashlib
 import json
+import os
 import py_compile
 import re
 import shutil
 import subprocess
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -471,6 +473,20 @@ class CodeEditor:
 
         return StaticCheckResult(ok=True, file_path=rel_path)
 
+    def _atomic_write_bytes(self, target: Path, data: bytes) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, target)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+
     def write_file(self, rel_path: str, content: str) -> EditOutcome:
         target = self.executor.resolve_safe_path(rel_path)
         existed_before = target.exists()
@@ -478,12 +494,12 @@ class CodeEditor:
 
         target.parent.mkdir(parents=True, exist_ok=True)
         final_text = content if (not content or content.endswith("\n")) else (content + "\n")
-        target.write_text(final_text, encoding="utf-8")
+        self._atomic_write_bytes(target, final_text.encode("utf-8"))
 
         check = self.static_check_file(rel_path)
         if not check.ok:
             if existed_before and prev_bytes is not None:
-                target.write_bytes(prev_bytes)
+                self._atomic_write_bytes(target, prev_bytes)
             else:
                 target.unlink(missing_ok=True)
             return EditOutcome(
@@ -555,11 +571,11 @@ class CodeEditor:
             raise
 
         final_text = current if (not current or current.endswith("\n")) else (current + "\n")
-        target.write_text(final_text, encoding="utf-8")
+        self._atomic_write_bytes(target, final_text.encode("utf-8"))
 
         check = self.static_check_file(rel_path)
         if not check.ok:
-            target.write_bytes(prev_bytes)
+            self._atomic_write_bytes(target, prev_bytes)
             return EditOutcome(
                 ok=False,
                 file_path=rel_path,
@@ -576,4 +592,8 @@ class CodeEditor:
             static_check=check,
             message=f"Patched {rel_path} ({len(edits)} block(s), {mode_used}) — static check PASSED.",
         )
+
+    def batch_patch_file(self, rel_path: str, hunks: List[Dict[str, str]]) -> EditOutcome:
+        """Transactionally applies all search/replace hunks in memory, validates syntax, and atomically replaces `rel_path`."""
+        return self.patch_file(rel_path, edits=hunks, fallback_content=None)
 

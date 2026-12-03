@@ -372,3 +372,46 @@ class RepoMapper:
         results.sort()
         return "\n".join(results) if results else "No matches found"
 
+    def find_symbol_references(self, symbol_name: str, max_results: int = 50) -> List[Dict[str, Any]]:
+        """Find definitions, references, attributes, and imports of `symbol_name` across Python files."""
+        target = str(symbol_name or "").strip()
+        if not target:
+            return []
+        limit = max(1, int(max_results))
+        matches: List[Dict[str, Any]] = []
+
+        for fpath in self._iter_workspace_files():
+            if fpath.suffix.lower() != ".py":
+                continue
+            rel_path = str(fpath.relative_to(self.workspace_root))
+            source = fpath.read_text(encoding="utf-8", errors="replace")
+            try:
+                tree = ast.parse(source, filename=rel_path)
+            except SyntaxError:
+                continue
+            lines = source.splitlines()
+            for node in ast.walk(tree):
+                lineno = getattr(node, "lineno", None)
+                if not isinstance(lineno, int):
+                    continue
+                kind: Optional[str] = None
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == target:
+                    kind = "definition"
+                elif isinstance(node, ast.Name) and node.id == target:
+                    kind = "reference"
+                elif isinstance(node, ast.Attribute) and node.attr == target:
+                    kind = "attribute"
+                elif isinstance(node, ast.alias) and (node.name == target or node.asname == target):
+                    kind = "import"
+                if kind is not None:
+                    snippet = lines[lineno - 1].strip() if 1 <= lineno <= len(lines) else ""
+                    matches.append({
+                        "path": rel_path,
+                        "line": lineno,
+                        "kind": kind,
+                        "snippet": snippet,
+                    })
+                    if len(matches) >= limit:
+                        return matches
+        return matches
+
