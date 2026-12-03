@@ -6,6 +6,7 @@ Preserves `python3 broutegpt.py ...` and `from broutegpt import FreeLLMRouter, .
 import requests
 
 from broutegpt_core.cli import (
+
     _prompt_chatbot_sources,
     _read_piped_stdin,
     main,
@@ -58,6 +59,11 @@ from broutegpt_core.sources import (
     resolve_safe_path,
     validate_source_url,
 )
+def __getattr__(name: str):
+    if name in ("UniversalBrouteBridge", "create_bridge"):
+        from broutegpt_core import bridge as _bridge
+        return getattr(_bridge, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 if __name__ == "__main__":
