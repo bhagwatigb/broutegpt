@@ -536,6 +536,17 @@ class DPOrchestrator:
         remaining: Dict[int, Dict[str, Any]] = {int(d["id"]): d for d in ordered}
         waves: List[List[Dict[str, Any]]] = []
 
+        def _dp_target_files(dp_obj: Dict[str, Any]) -> set[str]:
+            targets: set[str] = set()
+            for key in ("deliverables", "target_files", "files"):
+                raw_list = dp_obj.get(key)
+                if isinstance(raw_list, list):
+                    for item in raw_list:
+                        norm = str(item or "").strip().lstrip("./")
+                        if norm and not norm.startswith("verify_dp"):
+                            targets.add(norm)
+            return targets
+
         while remaining:
             ready_ids = sorted(
                 dp_id
@@ -546,9 +557,17 @@ class DPOrchestrator:
                 unresolved = {k: sorted(deps_map[k] - completed) for k in sorted(remaining)}
                 raise ValueError(f"Cycle detected in dp_plan.json depends_on DAG: {unresolved}")
 
-            wave = [remaining.pop(dp_id) for dp_id in ready_ids]
+            claimed_files: set[str] = set()
+            selected_ids: List[int] = []
+            for dp_id in ready_ids:
+                dp_files = _dp_target_files(remaining[dp_id])
+                if not selected_ids or not (dp_files & claimed_files):
+                    selected_ids.append(dp_id)
+                    claimed_files.update(dp_files)
+
+            wave = [remaining.pop(dp_id) for dp_id in selected_ids]
             waves.append(wave)
-            completed.update(ready_ids)
+            completed.update(selected_ids)
 
         return waves
 
@@ -559,19 +578,107 @@ class DPOrchestrator:
         has_written_code: bool,
     ) -> str:
         """
-        Asymmetric role routing:
-          - Heavy deep-reasoning models (`deep`) create the initial DP implementation
-            and take back over if fast debugging fails >= 3 consecutive times.
-          - Fast smaller models (`speed`) run verification scripts, inspect files,
-            and apply quick surgical patches for minor bugs.
+        Merged Hybrid role routing:
+          - All code generation, patching, and traceback repair steps route through
+            `deep` (escalating to `max_context` after >= 4 consecutive failures),
+            preventing small `speed` models from corrupting complex multi-file edits.
         """
         if consecutive_failures >= 4:
             return "max_context"
-        if consecutive_failures >= 3:
-            return "deep"
-        if step == 1 or not has_written_code:
-            return "deep"
-        return "speed"
+        return "deep"
+
+    @staticmethod
+    def _action_signature(sub_action: Dict[str, Any]) -> str:
+        act = str(sub_action.get("action") or "").strip()
+        target = str(
+            sub_action.get("path")
+            or sub_action.get("command")
+            or sub_action.get("symbol")
+            or sub_action.get("pattern")
+            or sub_action.get("name")
+            or ""
+        ).strip()
+        payload = json.dumps(sub_action, sort_keys=True, ensure_ascii=False)
+        return f"{act}:{target}:{hash(payload)}"
+
+    @staticmethod
+    def _stderr_signature(obs_text: str) -> str:
+        lines = [ln.strip() for ln in str(obs_text or "").splitlines() if ln.strip()]
+        if not lines:
+            return ""
+        err_lines = [
+            ln for ln in lines
+            if any(tok in ln for tok in ("Error", "Exception", "AssertionError", "Traceback", "ANTI-TRUNCATION", "FAILED"))
+        ]
+        chosen = err_lines[-3:] if err_lines else lines[-3:]
+        return " | ".join(chosen)[:320]
+
+    def _run_deep_proctor_recovery(
+        self,
+        dp: Dict[str, Any],
+        step: int,
+        trigger_reason: str,
+        recent_observations: List[str],
+    ) -> str:
+        """
+        Event-triggered `CLOUD:deep` Proctor:
+        Fires ONLY when a deterministic stall/loop circuit-breaker trips. Inspects
+        recent failure logs + current disk `git diff`, writes `.broutegpt/RECOVERY_BRIEF.md`,
+        and rebases the poisoned DP context cleanly via `condenser.rebase_dp_context()`.
+        """
+        dp_id = int(dp["id"])
+        title = str(dp.get("title", f"DP {dp_id}"))
+        diff_res = self.executor.run("git status -s && git diff --stat")
+        disk_snapshot = diff_res.format_for_llm(2500) if diff_res else "(unavailable)"
+        obs_tail = "\n---\n".join(recent_observations[-4:])
+
+        proctor_prompt = (
+            f"DEEP PROCTOR INTERVENTION — DP {dp_id}: {title} (Step {step})\n"
+            f"TRIGGER REASON: {trigger_reason}\n\n"
+            f"RECENT WORKER OBSERVATIONS:\n{obs_tail}\n\n"
+            f"CURRENT WORKSPACE DISK DIFF:\n{disk_snapshot}\n\n"
+            "Write a crisp, high-signal RECOVERY_BRIEF (max 15 bullet lines) diagnosing:\n"
+            "1. Exact root cause of the repeated loop or failure.\n"
+            "2. What NOT to repeat.\n"
+            "3. Exact concrete next file edit or test command to pass verify_dp"
+            f"{dp_id}.py immediately."
+        )
+        try:
+            brief_text, proctor_model = self.router.query_autonomous(
+                prompt=proctor_prompt,
+                system_prompt=(
+                    "You are the Deep Proctor supervising an autonomous software engineer. "
+                    "Output a concise, actionable RECOVERY_BRIEF only."
+                ),
+                tier="deep",
+                temperature=0.0,
+                max_tokens=1200,
+            )
+        except Exception as exc:
+            brief_text = (
+                f"- Trigger: {trigger_reason}\n"
+                f"- Proctor fallback note: {exc}\n"
+                f"- Action: Inspect tracebacks directly, avoid repeating identical failing edits/commands, and fix the failing assertion in verify_dp{dp_id}.py."
+            )
+            proctor_model = "deterministic-proctor-fallback"
+
+        brief_clean = brief_text.strip()
+        brief_path = self.state_dir / "RECOVERY_BRIEF.md"
+        brief_path.write_text(
+            f"# Deep Proctor Recovery Brief — DP {dp_id} ({title}) @ Step {step}\n"
+            f"**Trigger:** {trigger_reason}\n"
+            f"**Proctor Model:** {proctor_model}\n\n"
+            f"{brief_clean}\n",
+            encoding="utf-8",
+        )
+        self.condenser.rebase_dp_context(
+            self.stream,
+            dp_index=dp_id,
+            recovery_brief=brief_clean,
+            model=proctor_model,
+        )
+        print(f"  Deep Proctor : Triggered ({trigger_reason}) via {proctor_model} -> wrote RECOVERY_BRIEF.md & rebased DP {dp_id} context.")
+        return brief_clean
 
     def _run_regression_suite(
         self,
@@ -628,6 +735,10 @@ class DPOrchestrator:
         consecutive_reads = 0
         requested_symbols: List[str] = []
         last_failure_note = ""
+        action_sig_counts: Dict[str, int] = {}
+        stderr_sig_counts: Dict[str, int] = {}
+        recent_observations: List[str] = []
+        proctor_trigger_reason = ""
         if self.stream.latest_by_kind("rules") is None:
             rules_text = self._load_project_rules()
             if rules_text:
@@ -1211,8 +1322,24 @@ class DPOrchestrator:
                         dp_index=dp_id,
                     )
 
+                if obs_text:
+                    recent_observations.append(obs_text[:1500])
+
                 if sub_failed:
                     batch_any_failed = True
+                    act_sig = self._action_signature(sub_action)
+                    action_sig_counts[act_sig] = action_sig_counts.get(act_sig, 0) + 1
+                    err_sig = self._stderr_signature(obs_text)
+                    if err_sig:
+                        stderr_sig_counts[err_sig] = stderr_sig_counts.get(err_sig, 0) + 1
+
+                    if "ANTI-TRUNCATION" in obs_text or "shrinkage" in obs_text.lower():
+                        proctor_trigger_reason = f"Anti-truncation guard blocked overwrite on {sub_action.get('path', 'target')}"
+                    elif action_sig_counts[act_sig] >= 2:
+                        proctor_trigger_reason = f"Identical failing action repeated twice ({act})"
+                    elif err_sig and stderr_sig_counts.get(err_sig, 0) >= 2:
+                        proctor_trigger_reason = f"Identical error signature repeated twice: {err_sig[:140]}"
+
                     if is_batch and batch_idx + 1 < len(sub_actions):
                         print(f"  Batch Halted : Skipped remaining {len(sub_actions) - (batch_idx + 1)} sub-action(s) after failure.")
                     break
@@ -1236,6 +1363,18 @@ class DPOrchestrator:
 
             if not batch_any_failed:
                 self._award_step_progression(tier, used_model)
+
+            if proctor_trigger_reason:
+                brief_clean = self._run_deep_proctor_recovery(
+                    dp=dp,
+                    step=step,
+                    trigger_reason=proctor_trigger_reason,
+                    recent_observations=recent_observations,
+                )
+                last_failure_note = brief_clean[:600]
+                action_sig_counts.clear()
+                stderr_sig_counts.clear()
+                proctor_trigger_reason = ""
 
             # Auto-rollback files to DP start once if debug branch thrashes >= 4 consecutive failures
             if consecutive_failures >= 4 and not did_auto_rollback:
@@ -1460,20 +1599,18 @@ class DPOrchestrator:
                         except BaseException as exc:
                             branch_errors[dp_id] = exc
             finally:
-                if branch_errors:
-                    for dp_id, info in wt_infos.items():
-                        self.checkpoints.cleanup_dp_worktree(dp_id, info["worktree_dir"])
-
-            if branch_errors:
-                first_id = sorted(branch_errors)[0]
-                raise RuntimeError(
-                    f"Parallel wave {wave_idx} failed in worktree DP {first_id}: {branch_errors[first_id]}"
-                ) from branch_errors[first_id]
+                for failed_id in branch_errors:
+                    if failed_id in wt_infos:
+                        self.checkpoints.cleanup_dp_worktree(failed_id, wt_infos[failed_id]["worktree_dir"])
 
             # Merge verified worktrees cleanly into main workspace; fall back sequentially on conflicts
+            passing_wave = [
+                dp for dp in sorted(pending_wave, key=lambda d: int(d["id"]))
+                if int(dp["id"]) in branch_results and int(dp["id"]) not in branch_errors
+            ]
             conflicted_dps: List[Dict[str, Any]] = []
             merged_wave_dps: List[Dict[str, Any]] = []
-            for dp in sorted(pending_wave, key=lambda d: int(d["id"])):
+            for dp in passing_wave:
                 dp_id = int(dp["id"])
                 info = wt_infos[dp_id]
                 wt_res = branch_results[dp_id]
@@ -1536,6 +1673,12 @@ class DPOrchestrator:
 
                 verified_dp_ids = merged_ids
                 self.plan_path.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+
+            if branch_errors:
+                first_id = sorted(branch_errors)[0]
+                raise RuntimeError(
+                    f"Parallel wave {wave_idx} failed in worktree DP {first_id}: {branch_errors[first_id]}"
+                ) from branch_errors[first_id]
 
             for dp in conflicted_dps:
                 dp_id = int(dp["id"])

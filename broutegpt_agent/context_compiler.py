@@ -1242,6 +1242,30 @@ class ContextCompiler:
         if neighbor_text:
             sections.append(neighbor_text)
 
+        # Inject immutable verification harness contract if verify_dp<k>.py already exists on disk
+        dp_id_raw = dp.get("id")
+        verify_candidates: List[str] = []
+        if dp_id_raw is not None:
+            verify_candidates.append(f"verify_dp{int(dp_id_raw)}.py")
+        for d in raw_deliverables:
+            if Path(d).name.startswith("verify_") and d not in verify_candidates:
+                verify_candidates.append(d)
+
+        for vrel in verify_candidates:
+            vpath = self.project_root / vrel
+            if vpath.is_file():
+                vtext = vpath.read_text(encoding="utf-8", errors="replace").strip()
+                vlines = vtext.splitlines()
+                if len(vlines) > 140:
+                    vtext = "\n".join(vlines[:140]) + f"\n# ... ({len(vlines) - 140} more lines)"
+                vblock = (
+                    f"=== IMMUTABLE VERIFICATION CONTRACT ({vrel} — READ-ONLY) ===\n"
+                    f"{vtext}"
+                )
+                if _estimate_text_tokens(vblock) <= max(600, max_tokens - used_tokens):
+                    sections.append(vblock)
+                break
+
         bundle = "\n\n".join(sections)
         total_tokens = _estimate_text_tokens(bundle)
         return {

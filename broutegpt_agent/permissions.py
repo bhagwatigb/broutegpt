@@ -365,6 +365,7 @@ class PermissionPolicy:
         self.user_settings_path = Path.home() / ".broutegpt" / "settings.json"
         self.router = router
         self.auto_guard = bool(auto_guard)
+        self.protect_existing_verify_scripts = True
 
     def load_rules(self) -> Dict[str, List[str]]:
         allow: List[str] = list(DEFAULT_PERMISSION_SETTINGS["permissions"]["allow"])
@@ -603,6 +604,23 @@ class PermissionPolicy:
             )
 
         arg_val = str(action_obj.get("path") or action_obj.get("pattern") or "")
+        if (
+            self.protect_existing_verify_scripts
+            and action_name in ("write_file", "patch_file", "patch_symbol")
+            and fnmatch.fnmatch(Path(arg_val).name, "verify_dp*.py")
+        ):
+            target_verify = (self.project_root / arg_val).resolve()
+            if target_verify.is_file():
+                return PermissionDecision(
+                    decision="deny",
+                    allowed=False,
+                    reason=(
+                        f"Immutable verification test '{arg_val}' already exists on disk "
+                        "and is protected from worker modification."
+                    ),
+                    matched_rule="protected_path:verify_dp*.py",
+                )
+
         dec, matched = self._match_single(action_name, arg_val, rules)
         if dec == "deny":
             return PermissionDecision(

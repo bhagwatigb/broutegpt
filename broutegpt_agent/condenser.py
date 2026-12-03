@@ -157,6 +157,31 @@ class RollingCondenser:
         if stale_keys:
             self._save_cache()
 
+    def rebase_dp_context(
+        self,
+        stream: EventStream,
+        dp_index: int,
+        recovery_brief: str,
+        model: Optional[str] = None,
+    ) -> AgentEvent:
+        """
+        Clean-slate context rebase for a stalled DP:
+        Records a `context_rebase` boundary event containing the Proctor's
+        `recovery_brief` so subsequent `compile_history()` calls exclude all
+        poisoned events prior to this rebase while keeping `dp_start` and `MEMORY.md`.
+        """
+        dp_key = f"dp:{int(dp_index)}"
+        if dp_key in self._summaries:
+            self._summaries.pop(dp_key, None)
+            self._save_cache()
+        brief_clean = str(recovery_brief or "").strip() or "Resetting poisoned DP context; follow RECOVERY_BRIEF strictly."
+        return stream.append(
+            "context_rebase",
+            f"[PROCTOR CLEAN-SLATE CONTEXT REBASE]\n{brief_clean}",
+            dp_index=int(dp_index),
+            model=model,
+        )
+
     def _deterministic_digest(self, events: List[AgentEvent]) -> str:
         lines: List[str] = []
         for ev in events:
@@ -299,11 +324,17 @@ class RollingCondenser:
                 pinned_ids.add(dp_start_ev.id)
                 head_events.append(dp_start_ev)
 
-            # Isolate non-pinned events strictly to the active DP
+            # If the Deep Proctor issued a clean-slate context rebase for this DP,
+            # drop all poisoned action/observation events prior to that rebase boundary.
+            rebase_ev = stream.latest_by_kind("context_rebase", dp_index=active_dp_index)
+            min_scoped_id = int(rebase_ev.id) if rebase_ev is not None else 0
+
+            # Isolate non-pinned events strictly to the active DP (and post-rebase if rebased)
             scoped_events = [
                 e for e in events
                 if int(getattr(e, "dp_index", 0) or 0) == int(active_dp_index)
                 and e.id not in pinned_ids
+                and e.id >= min_scoped_id
                 and e.kind not in ("plan", "rules", "goal")
             ]
         else:

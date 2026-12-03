@@ -1,0 +1,43 @@
+{
+  "goal": "Phase 4 (DP-101..DP-108): Upgrade MCP bridge & tooling across broutegpt_agent/mcp_bridge.py and broutegpt_agent/tool_schemas.py (transport timeout/lifecycle handling, hydrated MCP tool schema exposure without mutating AGENT_TOOL_SPECS, and unittest verification in verify_dp165_168.py).",
+  "dps": [
+    {
+      "id": "DP 165",
+      "roadmap_ref": "DP-101..DP-103",
+      "title": "Hydrated MCP tool schema builder and non-mutating schema merger",
+      "target_files": [
+        "broutegpt_agent/mcp_bridge.py",
+        "broutegpt_agent/tool_schemas.py"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "DP 166",
+      "roadmap_ref": "DP-104..DP-105",
+      "title": "StdioMCPClient read timeout guard and safe stderr teardown",
+      "target_files": [
+        "broutegpt_agent/mcp_bridge.py"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "DP 167",
+      "roadmap_ref": "DP-106..DP-107",
+      "title": "MCP tool error/content normalization and registry health reporting",
+      "target_files": [
+        "broutegpt_agent/mcp_bridge.py",
+        "broutegpt_agent/tool_schemas.py"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "DP 168",
+      "roadmap_ref": "DP-108",
+      "title": "Standard-library unittest verification script verify_dp165_168.py",
+      "target_files": [
+        "verify_dp165_168.py"
+      ],
+      "status": "pending"
+    }
+  ]
+}

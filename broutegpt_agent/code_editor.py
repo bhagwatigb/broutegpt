@@ -321,10 +321,64 @@ class CodeEditor:
     syntax/fatal-lint verification on every touched file.
     """
 
-    def __init__(self, executor: TerminalExecutor, require_read_before_edit: bool = True) -> None:
+    def __init__(
+        self,
+        executor: TerminalExecutor,
+        require_read_before_edit: bool = True,
+        protect_existing_verify_scripts: bool = True,
+    ) -> None:
         self.executor = executor
         self.require_read_before_edit = bool(require_read_before_edit)
+        self.protect_existing_verify_scripts = bool(protect_existing_verify_scripts)
         self._file_hashes: Dict[str, str] = {}
+
+    def _check_protected_verify_target(self, target: Path, rel_path: str) -> None:
+        if (
+            self.protect_existing_verify_scripts
+            and target.is_file()
+            and re.match(r"^verify_dp\d+.*\.py$", target.name)
+        ):
+            raise PermissionError(
+                f"Protected verification file '{rel_path}' cannot be overwritten or patched once created."
+            )
+
+    def _check_anti_truncation(self, target: Path, rel_path: str, prev_bytes: bytes, new_text: str) -> Optional[str]:
+        if target.suffix.lower() != ".py":
+            return None
+        old_text = prev_bytes.decode("utf-8", errors="replace")
+        old_lines = old_text.splitlines()
+        new_lines = new_text.splitlines()
+        if len(old_lines) >= 40 and len(new_lines) < int(len(old_lines) * 0.70):
+            return (
+                f"Anti-truncation guard blocked write_file on '{rel_path}': "
+                f"line count dropped from {len(old_lines)} to {len(new_lines)} (>30% shrinkage). "
+                "Use patch_file or patch_symbol instead."
+            )
+        try:
+            old_tree = ast.parse(old_text, filename=rel_path)
+            new_tree = ast.parse(new_text, filename=rel_path)
+        except SyntaxError:
+            return None
+
+        old_defs = {
+            node.name
+            for node in old_tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and not node.name.startswith("_")
+        }
+        new_defs = {
+            node.name
+            for node in new_tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and not node.name.startswith("_")
+        }
+        dropped = sorted(old_defs - new_defs)
+        if dropped:
+            return (
+                f"Anti-truncation guard blocked write_file on '{rel_path}': "
+                f"dropped existing public symbol(s) {dropped}. Use patch_file or patch_symbol instead."
+            )
+        return None
 
     def _compute_sha256(self, target: Path) -> str:
         return hashlib.sha256(target.read_bytes()).hexdigest()
@@ -487,13 +541,30 @@ class CodeEditor:
             if tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
 
-    def write_file(self, rel_path: str, content: str) -> EditOutcome:
+    def write_file(
+        self,
+        rel_path: str,
+        content: str,
+        allow_shrinkage: bool = False,
+    ) -> EditOutcome:
         target = self.executor.resolve_safe_path(rel_path)
+        self._check_protected_verify_target(target, rel_path)
         existed_before = target.exists()
         prev_bytes = target.read_bytes() if existed_before else None
 
-        target.parent.mkdir(parents=True, exist_ok=True)
         final_text = content if (not content or content.endswith("\n")) else (content + "\n")
+        if existed_before and prev_bytes is not None and not allow_shrinkage:
+            trunc_err = self._check_anti_truncation(target, rel_path, prev_bytes, final_text)
+            if trunc_err:
+                return EditOutcome(
+                    ok=False,
+                    file_path=rel_path,
+                    mode_used="write_file",
+                    static_check=StaticCheckResult(ok=False, file_path=rel_path, error=trunc_err),
+                    message=trunc_err,
+                )
+
+        target.parent.mkdir(parents=True, exist_ok=True)
         self._atomic_write_bytes(target, final_text.encode("utf-8"))
 
         check = self.static_check_file(rel_path)
@@ -526,6 +597,7 @@ class CodeEditor:
         fallback_content: Optional[str] = None,
     ) -> EditOutcome:
         target = self.executor.resolve_safe_path(rel_path)
+        self._check_protected_verify_target(target, rel_path)
         if not target.exists():
             if fallback_content is not None:
                 return self.write_file(rel_path, fallback_content)
