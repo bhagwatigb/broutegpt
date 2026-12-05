@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional, Any
 
+from broutegpt_core.config import _redact_secrets
+
 
 BLOCKED_COMMAND_PATTERNS = [
     r"(^|\s)sudo(\s|$)",
@@ -69,6 +71,8 @@ class CommandResult:
 
 
 SCRUBBED_ENV_EXACT = {"GITHUB_TOKEN"}
+
+# Provider-specific env vars (from PROVIDER_SPECS in config.py)
 SCRUBBED_ENV_SUFFIXES = ("_API_KEY", "_TOKEN")
 SCRUBBED_ENV_PREFIXES = ("AWS_",)
 
@@ -80,6 +84,7 @@ def _scrub_child_env(base_env: Dict[str, str]) -> Dict[str, str]:
         ku = k.upper()
         if (
             ku in SCRUBBED_ENV_EXACT
+            or ku in {"OLLAMA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "HF_API_KEY"}
             or ku.endswith(SCRUBBED_ENV_SUFFIXES)
             or ku.startswith(SCRUBBED_ENV_PREFIXES)
         ):
@@ -170,6 +175,21 @@ class TerminalExecutor:
         if not os.access(bwrap, os.X_OK):
             return None
         return bwrap
+
+    def get_sandbox_status(self) -> Dict[str, Any]:
+        """Return a dictionary describing the current sandbox configuration and availability."""
+        return {
+            "sandboxed": bool(self.use_kernel_sandbox and not self.is_sandbox_disabled()),
+            "use_kernel_sandbox": self.use_kernel_sandbox,
+            "strict_sandbox": self.strict_sandbox,
+            "allow_unsandboxed": self.allow_unsandboxed,
+            "sandbox_disabled": self.is_sandbox_disabled(),
+            "macos_sandbox_available": self.is_macos_sandbox_available(),
+            "windows_sandbox_available": self.is_windows_sandbox_available(),
+            "bubblewrap_path": self.get_bubblewrap_path(),
+            "platform": sys.platform,
+            "workspace_root": str(self.workspace_root),
+        }
 
     def _validate_seatbelt_path(self, p: str, field_name: str = "path") -> str:
         if not isinstance(p, (str, Path)):
@@ -373,8 +393,8 @@ class TerminalExecutor:
         return CommandResult(
             command=command,
             exit_code=exit_code,
-            stdout=_truncate_middle(stdout or "", max_chars=max_output_chars),
-            stderr=_truncate_middle(stderr or "", max_chars=max_output_chars),
+            stdout=_truncate_middle(_redact_secrets(stdout or ""), max_chars=max_output_chars),
+            stderr=_truncate_middle(_redact_secrets(stderr or ""), max_chars=max_output_chars),
             duration_sec=duration,
             timed_out=timed_out,
             sandboxed=sandboxed,

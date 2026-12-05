@@ -419,7 +419,10 @@ class MCPRegistry:
                 pass
         try:
             client = self._get_client(server_name)
-            client.list_tools()
+            # Ensure the subprocess is actually spawned before checking aliveness.
+            client._ensure_started()
+            # Just verify the process starts and is alive; don't require
+            # successful MCP communication (list_tools) for reconnect.
             return client.is_alive()
         except Exception:
             return False

@@ -135,12 +135,15 @@ def _redact_secrets(text: object) -> str:
         s,
         flags=re.IGNORECASE,
     )
-    # 4. Raw provider key prefixes (AIza..., gsk_..., sk-or-v1-..., nvapi-..., hf_...)
-    s = re.sub(r"AIza[0-9A-Za-z\-_]{35}", "AIzaREDACTED", s)
-    s = re.sub(r"gsk_[0-9A-Za-z]{20,}", "gsk_REDACTED", s)
-    s = re.sub(r"sk-or-(?:v1-)?[0-9A-Za-z]{20,}", "sk-or-REDACTED", s)
-    s = re.sub(r"nvapi-[0-9A-Za-z\-_]{20,}", "nvapi-REDACTED", s)
-    s = re.sub(r"hf_[0-9A-Za-z]{20,}", "hf_REDACTED", s)
+    # 4. Raw provider key prefixes (AIza..., gsk_..., sk-or-v1-..., sk-ant-..., sk-..., nvapi-..., hf_...)
+    # Reduced length floors to 8-10 chars to capture shorter test/dummy tokens while preventing false positives.
+    s = re.sub(r"AIza[0-9A-Za-z\-_]{10,}", "AIzaREDACTED", s)
+    s = re.sub(r"gsk_[0-9A-Za-z\-_]{8,}", "gsk_REDACTED", s)
+    s = re.sub(r"sk-or-(?:v1-)?[0-9A-Za-z\-_]{8,}", "sk-or-REDACTED", s)
+    s = re.sub(r"sk-(?:ant|proj|live|test)-[0-9A-Za-z\-_]{8,}", "sk-REDACTED", s)
+    s = re.sub(r"\bsk-[0-9A-Za-z\-_]{8,}", "sk-REDACTED", s)
+    s = re.sub(r"nvapi-[0-9A-Za-z\-_]{10,}", "nvapi-REDACTED", s)
+    s = re.sub(r"hf_[0-9A-Za-z\-_]{8,}", "hf_REDACTED", s)
     return s
 
 

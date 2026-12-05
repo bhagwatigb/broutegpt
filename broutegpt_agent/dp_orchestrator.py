@@ -47,9 +47,9 @@ Choose strictly from these action schemas (used directly or inside `"actions": [
    {"thought": "Inspecting lines 1-80 of cli.py to locate the traceback line.", "action": "read_file", "path": "relative/path.py", "start_line": 1, "end_line": 200}
 4. List directory contents:
    {"thought": "Checking generated files in the workspace.", "action": "list_dir", "path": "."}
-5. Run a Zsh command in the workspace root (tests, scripts, pip/syntax checks):
+5. Run a Python verification or syntax-check command in the workspace root (ONLY `python3 ...` commands are permitted; NEVER run `pytest`, `pip`, `venv`, or `git`):
    {"thought": "Running verify_dp1.py to verify parser outputs against sample_inputs.", "action": "run_shell", "command": "python3 verify_dp1.py"}
-6. Declare the current DP complete ONLY AFTER `verify_dp<k>.py` exists and passed with exit code 0:
+6. Declare the current DP complete ONLY AFTER `verify_dp<k>.py` exists (written with standard-library `unittest` or `assert`, NEVER `pytest`) and passed via `python3 verify_dp<k>.py` with exit code 0:
    {"thought": "verify_dp1.py passed all assertions with exit code 0; marking DP 1 complete.", "action": "dp_complete", "summary": "concise summary of what was built and verified"}
 7. Search file contents with a regex pattern:
    {"thought": "Searching for 'def foo' across the repo to locate the function.", "action": "grep_search", "pattern": "def foo", "path": ".", "max_matches": 50}
@@ -680,6 +680,100 @@ class DPOrchestrator:
         print(f"  Deep Proctor : Triggered ({trigger_reason}) via {proctor_model} -> wrote RECOVERY_BRIEF.md & rebased DP {dp_id} context.")
         return brief_clean
 
+    def _write_dp_workflow_summary(
+        self,
+        *,
+        dp: Dict[str, Any],
+        status: str,
+        steps_used: int,
+        touched_files: List[str],
+        proctor_events: List[Dict[str, Any]],
+        step_trace: List[str],
+        final_note: str = "",
+    ) -> Path:
+        """
+        Generates a clean, router-free diagnostic summary for a single DP (on pass or
+        step exhaustion) via one dedicated LLM synthesis call and persists it to
+        `.broutegpt/dp_workflow_summary/dp_<id>_summary.md`.
+        """
+        dp_id = int(dp["id"])
+        title = str(dp.get("title", f"DP {dp_id}"))
+        summary_dir = self.state_dir / "dp_workflow_summary"
+        summary_dir.mkdir(parents=True, exist_ok=True)
+        out_path = summary_dir / f"dp_{dp_id}_summary.md"
+
+        files_list = sorted({f for f in touched_files if f})
+        proctor_count = len(proctor_events)
+        proctor_block = (
+            "\n".join(
+                f"- Step {p['step']}: {p['reason']} -> Brief excerpt: {p['brief'][:240]}"
+                for p in proctor_events
+            )
+            if proctor_events
+            else "- None (0 Proctor interventions)"
+        )
+        trace_blob = "\n".join(step_trace[-60:])
+        if len(trace_blob) > 14000:
+            trace_blob = trace_blob[-14000:]
+
+        synth_prompt = (
+            f"DECISION POINT: DP {dp_id} — {title}\n"
+            f"FINAL STATUS: {status.upper()} (Steps used: {steps_used}/{self.max_steps_per_dp})\n"
+            f"DELIVERABLES SPECIFIED: {json.dumps(dp.get('deliverables', []))}\n"
+            f"FILES TOUCHED/INSPECTED: {json.dumps(files_list)}\n"
+            f"PROCTOR INTERVENTION COUNT: {proctor_count}\n"
+            f"PROCTOR TRIGGERS:\n{proctor_block}\n"
+            + (f"FINAL GATE / FAILURE NOTE:\n{final_note[:2000]}\n\n" if final_note else "\n")
+            + f"CHRONOLOGICAL STEP RESPONSES & TOOL OBSERVATIONS (ROUTER NOISE STRIPPED):\n{trace_blob}\n\n"
+            "Write a crisp, high-signal Markdown engineering post-mortem for debugging in Gemini.\n"
+            "STRICT RULES:\n"
+            "- Do NOT mention LLM provider names, model IDs, reroutes, fallbacks, cooldowns, or token counts.\n"
+            "- Use these exact Markdown sections:\n"
+            "  1. `## Outcome & Scope` (status, steps used, exact files created/modified/inspected)\n"
+            "  2. `## Deep Proctor Interventions` (exact count, every step where Proctor fired, and why)\n"
+            "  3. `## Step-by-Step Execution & Findings` (concise bullet timeline of what each step tried and what output/error came back)\n"
+            "  4. `## Root Cause & Exact Fix Needed` (if failed/exhausted: exact file, line/symbol, failing assertion/error, and concrete fix; if verified: what passed in `verify_dp"
+            f"{dp_id}.py`)."
+        )
+
+        try:
+            body, _ = self.router.query_autonomous(
+                prompt=synth_prompt,
+                system_prompt=(
+                    "You are a technical post-mortem summarizer for an autonomous coding agent. "
+                    "Summarize actions, files, Proctor triggers, and exact test errors cleanly with zero model/routing metadata."
+                ),
+                tier="deep",
+                temperature=0.0,
+                max_tokens=1800,
+            )
+            summary_body = body.strip()
+        except Exception as exc:
+            summary_body = (
+                f"## Outcome & Scope\n"
+                f"- **Status:** {status.upper()} ({steps_used}/{self.max_steps_per_dp} steps)\n"
+                f"- **Files Touched:** {', '.join(files_list) if files_list else 'none'}\n\n"
+                f"## Deep Proctor Interventions\n"
+                f"- **Count:** {proctor_count}\n{proctor_block}\n\n"
+                f"## Step-by-Step Execution & Findings\n"
+                f"{trace_blob[-4000:]}\n\n"
+                f"## Root Cause & Exact Fix Needed\n"
+                f"- (LLM summary fallback triggered: {exc})\n"
+                f"- {final_note[:1200] or 'Inspect verify_dp output above.'}"
+            )
+
+        header = (
+            f"# DP {dp_id} Workflow Summary — {title}\n"
+            f"- **Status:** `{status.upper()}` | **Steps:** `{steps_used}/{self.max_steps_per_dp}` | "
+            f"**Proctor Interventions:** `{proctor_count}`\n"
+            f"- **Files Worked On:** {', '.join(f'`{f}`' for f in files_list) if files_list else 'None'}\n\n"
+        )
+        full_md = header + summary_body + "\n"
+        out_path.write_text(full_md, encoding="utf-8")
+        (summary_dir / "latest_summary.md").write_text(full_md, encoding="utf-8")
+        print(f"  Workflow Log : Saved DP {dp_id} summary -> {out_path}")
+        return out_path
+
     def _run_regression_suite(
         self,
         up_to_dp: int,
@@ -728,6 +822,14 @@ class DPOrchestrator:
             model=None,
         )
 
+        preexisting_verify = (self.project_root / verify_script).exists()
+        if not preexisting_verify:
+            self.permissions.mutable_verify_scripts.add(verify_script)
+            self.editor.mutable_verify_scripts.add(verify_script)
+        else:
+            self.permissions.mutable_verify_scripts.discard(verify_script)
+            self.editor.mutable_verify_scripts.discard(verify_script)
+
         consecutive_failures = 0
         last_model_used = "system"
         did_auto_rollback = False
@@ -739,6 +841,10 @@ class DPOrchestrator:
         stderr_sig_counts: Dict[str, int] = {}
         recent_observations: List[str] = []
         proctor_trigger_reason = ""
+        touched_files: List[str] = []
+        proctor_events: List[Dict[str, Any]] = []
+        step_trace: List[str] = []
+        last_gate_or_error = ""
         if self.stream.latest_by_kind("rules") is None:
             rules_text = self._load_project_rules()
             if rules_text:
@@ -811,11 +917,15 @@ class DPOrchestrator:
             print(f"[DP {dp_id} | Step {step}/{self.max_steps_per_dp}]" + (f" (batch of {len(sub_actions)} actions)" if is_batch else ""))
             if top_thought:
                 print(f"  Finding/Plan : {top_thought}")
+                step_trace.append(f"Step {step} Plan: {top_thought}")
 
             batch_any_failed = False
             for batch_idx, sub_action in enumerate(sub_actions):
                 act = sub_action["action"]
                 sub_thought = str(sub_action.get("thought") or sub_action.get("diagnosis") or "").strip()
+                target_file = str(sub_action.get("path") or "").strip()
+                if target_file and target_file not in touched_files:
+                    touched_files.append(target_file)
                 if is_batch:
                     prefix_msg = f"  [Batch {batch_idx + 1}/{len(sub_actions)} | {act}]"
                     print(f"{prefix_msg} {sub_thought}" if sub_thought else prefix_msg)
@@ -838,7 +948,16 @@ class DPOrchestrator:
                     if is_batch and batch_idx + 1 < len(sub_actions):
                         obs_text += f"\n[BATCH HALTED]: Stopped after action {batch_idx + 1}/{len(sub_actions)} failed."
                     print(f"  Perm Denied  : {act} -> {perm_res.reason}")
+                    step_trace.append(f"Step {step} [{act} {target_file}]: {obs_text[:500]}")
+                    last_gate_or_error = obs_text[:1500]
                     self.stream.append("observation", obs_text, dp_index=dp_id)
+                    recent_observations.append(obs_text[:1500])
+                    act_sig = self._action_signature(sub_action)
+                    action_sig_counts[act_sig] = action_sig_counts.get(act_sig, 0) + 1
+                    if action_sig_counts[act_sig] >= 2:
+                        proctor_trigger_reason = (
+                            f"Identical permission-denied action repeated twice ({act}: {perm_res.reason[:120]})"
+                        )
                     if is_batch and batch_idx + 1 < len(sub_actions):
                         print(f"  Batch Halted : Skipped remaining {len(sub_actions) - (batch_idx + 1)} sub-action(s) after failure.")
                     break
@@ -861,7 +980,16 @@ class DPOrchestrator:
                     if is_batch and batch_idx + 1 < len(sub_actions):
                         obs_text += f"\n[BATCH HALTED]: Stopped after action {batch_idx + 1}/{len(sub_actions)} failed."
                     print(f"  Hook Blocked : {act} -> {pre_hook.block_reason}")
+                    step_trace.append(f"Step {step} [{act} {target_file}]: {obs_text[:500]}")
+                    last_gate_or_error = obs_text[:1500]
                     self.stream.append("observation", obs_text, dp_index=dp_id)
+                    recent_observations.append(obs_text[:1500])
+                    act_sig = self._action_signature(sub_action)
+                    action_sig_counts[act_sig] = action_sig_counts.get(act_sig, 0) + 1
+                    if action_sig_counts[act_sig] >= 2:
+                        proctor_trigger_reason = (
+                            f"Identical hook-blocked action repeated twice ({act}: {pre_hook.block_reason[:120]})"
+                        )
                     if is_batch and batch_idx + 1 < len(sub_actions):
                         print(f"  Batch Halted : Skipped remaining {len(sub_actions) - (batch_idx + 1)} sub-action(s) after failure.")
                     break
@@ -1262,6 +1390,16 @@ class DPOrchestrator:
                                     dp_index=dp_id,
                                 )
                         self._award_step_progression(tier, used_model)
+                        step_trace.append(f"Step {step} [dp_complete]: VERIFIED — {summary}")
+                        summary_file = self._write_dp_workflow_summary(
+                            dp=dp,
+                            status="verified",
+                            steps_used=step,
+                            touched_files=touched_files,
+                            proctor_events=proctor_events,
+                            step_trace=step_trace,
+                            final_note=gate_log[:1500],
+                        )
                         print(f"  Gate Check   : VERIFIED (`{verify_script}` + regression suite PASSED)")
                         print(f"  DP Summary   : {summary} [Checkpoint #{ckpt.step_id}]\n")
                         return {
@@ -1272,7 +1410,9 @@ class DPOrchestrator:
                             "verified_by": used_model,
                             "checkpoint_step": ckpt.step_id,
                             "summary": summary,
+                            "workflow_summary_path": str(summary_file),
                         }
+
 
                     consecutive_failures += 1
                     sub_failed = True
@@ -1324,6 +1464,12 @@ class DPOrchestrator:
 
                 if obs_text:
                     recent_observations.append(obs_text[:1500])
+                    step_trace.append(
+                        f"Step {step} [{act}{' ' + target_file if target_file else ''}] "
+                        f"({'FAIL' if sub_failed else 'OK'}): {obs_text[:650]}"
+                    )
+                    if sub_failed:
+                        last_gate_or_error = obs_text[:1800]
 
                 if sub_failed:
                     batch_any_failed = True
@@ -1365,12 +1511,19 @@ class DPOrchestrator:
                 self._award_step_progression(tier, used_model)
 
             if proctor_trigger_reason:
+                trig_copy = proctor_trigger_reason
                 brief_clean = self._run_deep_proctor_recovery(
                     dp=dp,
                     step=step,
-                    trigger_reason=proctor_trigger_reason,
+                    trigger_reason=trig_copy,
                     recent_observations=recent_observations,
                 )
+                proctor_events.append({
+                    "step": step,
+                    "reason": trig_copy,
+                    "brief": brief_clean,
+                })
+                step_trace.append(f"Step {step} [DEEP PROCTOR]: Triggered ({trig_copy}) -> {brief_clean[:350]}")
                 last_failure_note = brief_clean[:600]
                 action_sig_counts.clear()
                 stderr_sig_counts.clear()
@@ -1394,6 +1547,15 @@ class DPOrchestrator:
                     dp_index=dp_id,
                 )
 
+        exhausted_summary_path = self._write_dp_workflow_summary(
+            dp=dp,
+            status="failed_exhausted",
+            steps_used=self.max_steps_per_dp,
+            touched_files=touched_files,
+            proctor_events=proctor_events,
+            step_trace=step_trace,
+            final_note=last_gate_or_error or last_failure_note,
+        )
         rollback_info: Dict[str, Any] = {"rolled_back": False, "target_step": None, "dp_id": dp_id, "scope": "both"}
         if hasattr(self.checkpoints, "rollback_to_verified_dp"):
             try:
@@ -1405,11 +1567,11 @@ class DPOrchestrator:
             f"DP {dp_id} exhausted {self.max_steps_per_dp} steps without verification; rollback status: {json.dumps(rollback_info)}",
             dp_index=dp_id,
             model=last_model_used,
-            meta={"failed_dp_rollback": rollback_info},
+            meta={"failed_dp_rollback": rollback_info, "workflow_summary_path": str(exhausted_summary_path)},
         )
         raise RuntimeError(
             f"DP {dp_id} ('{title}') did not pass verification within {self.max_steps_per_dp} steps "
-            f"(last model: {last_model_used}; rollback={rollback_info}). Inspect timeline with `--timeline`."
+            f"(last model: {last_model_used}; rollback={rollback_info}; summary={exhausted_summary_path}). Inspect timeline with `--timeline`."
         )
 
     def plan_only(
@@ -1602,6 +1764,23 @@ class DPOrchestrator:
                 for failed_id in branch_errors:
                     if failed_id in wt_infos:
                         self.checkpoints.cleanup_dp_worktree(failed_id, wt_infos[failed_id]["worktree_dir"])
+                summary_dir = self.state_dir / "dp_workflow_summary"
+                summary_dir.mkdir(parents=True, exist_ok=True)
+                wave_parts = [f"# Wave {wave_idx} Multi-Agent Workflow Summary (DPs {wave_ids})\n"]
+                for w_dp in sorted(pending_wave, key=lambda d: int(d["id"])):
+                    w_id = int(w_dp["id"])
+                    w_state = "FAILED" if w_id in branch_errors else "PASSED"
+                    w_file = summary_dir / f"dp_{w_id}_summary.md"
+                    if w_file.is_file():
+                        wave_parts.append(w_file.read_text(encoding="utf-8").strip())
+                    else:
+                        wave_parts.append(
+                            f"## DP {w_id} — {w_dp.get('title', '')} (`{w_state}`)\n"
+                            f"- Details: {branch_errors.get(w_id) or branch_results.get(w_id, {}).get('summary', '')}"
+                        )
+                wave_blob = "\n\n---\n\n".join(wave_parts) + "\n"
+                (summary_dir / f"wave_{wave_idx}_summary.md").write_text(wave_blob, encoding="utf-8")
+                (summary_dir / "latest_summary.md").write_text(wave_blob, encoding="utf-8")
 
             # Merge verified worktrees cleanly into main workspace; fall back sequentially on conflicts
             passing_wave = [

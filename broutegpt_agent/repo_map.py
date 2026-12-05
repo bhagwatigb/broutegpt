@@ -1,7 +1,7 @@
 import ast
 import re
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from .terminal_executor import TerminalExecutor
 

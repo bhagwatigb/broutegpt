@@ -568,14 +568,20 @@ class CloudFirstRouter:
                 lookup[(ref.get("provider", ""), ref.get("id", ""))]
                 for ref in (self.router.role_config.get("deep_synthesis") or [])
                 if (ref.get("provider", ""), ref.get("id", "")) in lookup
+                and "lite" not in str(ref.get("id", "")).lower()
             ]
             role_refs.sort(
                 key=lambda m: (_deep_reasoning_score(m), m.get("output_limit", 0), m.get("input_limit", 0)),
                 reverse=True,
             )
+            deep_only = [
+                m for m in deep_sorted
+                if _is_deep_reasoning_model(m) and "flash-lite" not in str(m.get("id", "")).lower()
+            ]
             _append_unique(role_refs)
-            _append_unique([m for m in deep_sorted if _is_deep_reasoning_model(m)])
-            _append_unique(deep_sorted)
+            _append_unique(deep_only)
+            if not ordered:
+                _append_unique(deep_sorted)
 
         elif tier in ("speed", "fast_debug"):
             speed_sorted = _sort_models_by_speed(all_cloud)

@@ -54,15 +54,45 @@ DEFAULT_PERMISSION_SETTINGS: Dict[str, Any] = {
 }
 
 
-DESTRUCTIVE_OPERATION_RULES: Tuple[Tuple[str, str], ...] = (
-    ("recursive_rm_outside_workspace", "Recursive rm targeting path outside workspace"),
-    ("git_push_force", "Forceful git push (--force / -f)"),
-    ("git_reset_hard", "Destructive git reset --hard"),
-    ("dd_dev_write", "Raw block-device write via dd of=/dev/*"),
-    ("mkfs_format", "Filesystem creation/format via mkfs"),
-    ("chmod_recursive_777", "Recursive world-writable permissions via chmod -R 777"),
-    ("sql_drop_object", "Destructive SQL DROP TABLE / DROP DATABASE"),
-)
+DEFAULT_SENSITIVE_PATH_PATTERNS = [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "id_rsa*",
+    "id_ed25519*",
+    ".ssh/**",
+    ".aws/**",
+    ".git/config",
+    ".free_models_cache.json",
+]
+
+
+def _is_path_sensitive(action_name: str, target_path: str) -> bool:
+    """
+    Check whether action attempts access to a sensitive path pattern.
+    Applies to read_file, write_file, patch_file, patch_symbol, etc.
+    """
+    if not target_path:
+        return False
+    # Normalize path separators
+    clean_path = target_path.strip().replace("\\", "/")
+    # Remove leading ./ if present
+    if clean_path.startswith("./"):
+        clean_path = clean_path[2:]
+
+    name = Path(clean_path).name
+    for pat in DEFAULT_SENSITIVE_PATH_PATTERNS:
+        # Match against full clean_path or filename/basename
+        if fnmatch.fnmatch(clean_path, pat) or fnmatch.fnmatch(name, pat):
+            return True
+        # Also check wildcard prefix/suffix patterns like id_rsa* or .env.*
+        if "**" in pat:
+            prefix = pat.split("**")[0].rstrip("/")
+            if clean_path.startswith(prefix + "/") or clean_path == prefix:
+                return True
+    return False
+
 
 
 def _tokenize_shell_segment(segment: str) -> List[str]:
@@ -366,6 +396,7 @@ class PermissionPolicy:
         self.router = router
         self.auto_guard = bool(auto_guard)
         self.protect_existing_verify_scripts = True
+        self.mutable_verify_scripts: set[str] = set()
 
     def load_rules(self) -> Dict[str, List[str]]:
         allow: List[str] = list(DEFAULT_PERMISSION_SETTINGS["permissions"]["allow"])
@@ -481,7 +512,7 @@ class PermissionPolicy:
 
         Ask-tier actions are approved ONLY when an interactive human approval
         callback is attached AND it explicitly returns True. In headless /
-        autonomous mode (no callback attached) the action is denied.
+        autonomous mode (no callback attached) the action is FAIL CLOSED.
         """
         callback = getattr(self, "approval_callback", None)
         if callback is None:
@@ -528,6 +559,17 @@ class PermissionPolicy:
             k: v for k, v in action_obj.items() if k not in MODEL_HINT_FIELDS
         }
         action_name = str(action_obj.get("action") or "").strip().lower()
+        arg_val = str(action_obj.get("path") or action_obj.get("pattern") or action_obj.get("command") or "")
+
+        # Check DEFAULT_SENSITIVE_PATH_PATTERNS first for file/path actions or any action with a sensitive path argument
+        if _is_path_sensitive(action_name, arg_val):
+            return PermissionDecision(
+                decision="deny",
+                allowed=False,
+                reason=f"Action '{action_name}' on sensitive path '{arg_val}' denied by DEFAULT_SENSITIVE_PATH_PATTERNS",
+                matched_rule="sensitive_path_denylist",
+            )
+
         rules = self.load_rules()
 
         if action_name == "run_shell":
@@ -586,14 +628,7 @@ class PermissionPolicy:
                         matched_rule=ask_segments[0][1],
                         guard_verdict=verdict,
                     )
-                # Auto-Guard may mark an ask-tier command as safe, but it must
-                # NEVER auto-approve without an explicit human approval
-                # callback. Fall through to _resolve_ask, which fails closed
-                # in headless/autonomous mode (no callback attached).
 
-            # Ask-tier commands that survived deny rules require explicit human
-            # approval. Without an attached approval callback we FAIL CLOSED
-            # instead of silently auto-approving in headless/autonomous mode.
             return self._resolve_ask(
                 action_name="run_shell",
                 matched_rule=ask_segments[0][1],
@@ -603,11 +638,11 @@ class PermissionPolicy:
                 ),
             )
 
-        arg_val = str(action_obj.get("path") or action_obj.get("pattern") or "")
         if (
             self.protect_existing_verify_scripts
             and action_name in ("write_file", "patch_file", "patch_symbol")
             and fnmatch.fnmatch(Path(arg_val).name, "verify_dp*.py")
+            and Path(arg_val).name not in getattr(self, "mutable_verify_scripts", ())
         ):
             target_verify = (self.project_root / arg_val).resolve()
             if target_verify.is_file():
@@ -641,6 +676,20 @@ class PermissionPolicy:
             reason=f"Action '{action_name}' permitted ({dec}: {matched})",
             matched_rule=matched,
         )
+
+    def explain_decision(self, action_obj: Dict[str, Any]) -> str:
+        """
+        Explain why a given action object is allowed, denied, or requires approval,
+        detailing the rule provenance.
+        """
+        decision = self.evaluate(action_obj)
+        action_name = str(action_obj.get("action") or "").strip().lower()
+        arg_val = str(action_obj.get("path") or action_obj.get("pattern") or action_obj.get("command") or "")
+
+        if _is_path_sensitive(action_name, arg_val):
+            return f"Action '{action_name}' on path '{arg_val}' is DENIED by DEFAULT_SENSITIVE_PATH_PATTERNS (rule provenance: sensitive path denylist). Reason: {decision.reason}"
+
+        return f"Action '{action_name}' decision: {decision.decision.upper()} (Allowed={decision.allowed}). Matched rule provenance: '{decision.matched_rule}'. Reason: {decision.reason}"
 
 
 class ApprovalBroker:

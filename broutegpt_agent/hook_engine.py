@@ -145,13 +145,14 @@ class HookEngine:
                 warnings.append(_redact_secrets(f"Hook '{spec['command']}' failed to start: {exc}"))
                 continue
 
-            out_txt = _redact_secrets((proc.stdout or "").strip())
+            raw_out = (proc.stdout or "").strip()
+            out_txt = _redact_secrets(raw_out)
             err_txt = _redact_secrets((proc.stderr or "").strip())
 
             parsed_json = None
-            if out_txt.startswith("{") and out_txt.endswith("}"):
+            if raw_out.startswith("{") and raw_out.endswith("}"):
                 try:
-                    cand = json.loads(out_txt)
+                    cand = json.loads(raw_out)
                     if isinstance(cand, dict):
                         parsed_json = cand
                 except Exception:
@@ -159,10 +160,13 @@ class HookEngine:
 
             if parsed_json is not None:
                 decision = str(parsed_json.get("decision") or "").strip().lower()
-                extra_ctx = _redact_secrets(str(parsed_json.get("additionalContext") or "").strip())
+                raw_ctx = parsed_json.get("additionalContext")
+                if raw_ctx is None:
+                    raw_ctx = parsed_json.get("context")
+                extra_ctx = _redact_secrets(str(raw_ctx or "").strip())
                 if extra_ctx:
                     context_chunks.append(extra_ctx)
-                if decision == "block":
+                if decision in ("block", "deny") or parsed_json.get("blocked") is True:
                     reason = _redact_secrets(
                         str(parsed_json.get("reason") or err_txt or f"Blocked by {event_name} JSON hook decision")
                     )

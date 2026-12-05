@@ -330,6 +330,7 @@ class CodeEditor:
         self.executor = executor
         self.require_read_before_edit = bool(require_read_before_edit)
         self.protect_existing_verify_scripts = bool(protect_existing_verify_scripts)
+        self.mutable_verify_scripts: set[str] = set()
         self._file_hashes: Dict[str, str] = {}
 
     def _check_protected_verify_target(self, target: Path, rel_path: str) -> None:
@@ -337,6 +338,7 @@ class CodeEditor:
             self.protect_existing_verify_scripts
             and target.is_file()
             and re.match(r"^verify_dp\d+.*\.py$", target.name)
+            and target.name not in getattr(self, "mutable_verify_scripts", ())
         ):
             raise PermissionError(
                 f"Protected verification file '{rel_path}' cannot be overwritten or patched once created."

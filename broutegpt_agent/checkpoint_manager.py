@@ -563,12 +563,21 @@ class CheckpointManager:
         dp_id: int,
         worktree_dir: Optional[str | Path] = None,
     ) -> None:
-        """Removes the isolated git worktree directory, prunes metadata, and deletes temporary branch."""
+        """Preserves DP workflow summaries, then removes the isolated git worktree directory and branch."""
         wt_path = (
             Path(worktree_dir).expanduser().resolve()
             if worktree_dir
             else (self.state_dir / "worktrees" / f"dp-{dp_id}")
         )
+        wt_summary_dir = wt_path / ".broutegpt" / "dp_workflow_summary"
+        if wt_summary_dir.is_dir():
+            dest_summary_dir = self.state_dir / "dp_workflow_summary"
+            dest_summary_dir.mkdir(parents=True, exist_ok=True)
+            for md_file in wt_summary_dir.glob("*.md"):
+                try:
+                    shutil.copy2(md_file, dest_summary_dir / md_file.name)
+                except Exception:
+                    pass
         branch_name = f"dp-{dp_id}-wt"
         self._run_git(["worktree", "remove", "--force", str(wt_path)], check=False)
         if wt_path.exists():

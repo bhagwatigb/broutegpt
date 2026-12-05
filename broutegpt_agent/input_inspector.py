@@ -125,7 +125,7 @@ class InputInspector:
         search_root = sample_dir if sample_dir.is_dir() else root
         files = [
             p for p in sorted(search_root.rglob("*"))
-            if p.is_file() and not any(part.startswith(".") or part == "__pycache__" for part in p.parts)
+            if p.is_file() and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(search_root).parts)
         ]
         total_bytes = 0
         extensions: Dict[str, int] = {}
